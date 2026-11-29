@@ -35,7 +35,13 @@
   }
 
   /* ---------- 키워드 ---------- */
-  const IGNORE = /(\botp\b|one[- ]?time|verification code|인증\s?번호|비밀번호|결제\s?예정|청구\s?(금액|예정)|statement|minimum payment|payment due|due date|reminder|declined|unsuccessful|failed|거절|실패|한도\s?초과|이벤트|혜택|쿠폰|coupon|promo|% off|\boffer\b)/i;
+  const IGNORE = /(\botp\b|one[- ]?time|verification code|인증\s?번호|비밀번호|결제\s?예정|청구\s?(금액|예정)|minimum payment|payment due|due date|reminder|declined|unsuccessful|failed|거절|실패|한도\s?초과|이벤트|혜택|쿠폰|coupon|promo|% off|\boffer\b)/i;
+  // 명세서 안내 (단, "환불은 다음 명세서에 반영"처럼 환불을 알리는 문구는 기록)
+  const STATEMENT = /statement/i;
+  // 결제 전 금액 보류 (Grab·TADA 등): 실제 결제 알림이 따로 옴
+  const HOLD = /(\bon hold\b|authori[sz]ation hold|hold placed|pre-?authori[sz]ation)/i;
+  // 싱가포르 은행·결제 이름이 있으면 $만 붙은 금액은 싱가포르 달러 (Google Wallet: "$4.15 with UOB One Debit")
+  const SG_HINT = /\b(UOB|OCBC|DBS|POSB|Trust Bank|YouTrip|PayNow|PayLah|NETS|Singapore|S'pore)\b/i;
   const INCOME = /(received|credited|incoming|refund|reversal|cashback received|환불|입금|승인\s?취소|결제\s?취소|출금\s?취소|취소\s?승인|매출\s?취소)/i;
   // 환불·결제취소: 이전 지출을 되돌리는 알림 (단순 입금과 구분)
   const REFUND = /(refund|reversal|reversed|cancell?ed|cancellation|\bvoid(ed)?\b|환불|(?:승인|결제|구매|주문|거래|매출|출금|사용)[가이]?\s?취소|취소\s?(?:승인|완료|처리)|[\d,]+원\s+\S.*\s취소$)/i;
@@ -86,6 +92,7 @@
   }
 
   function findMerchant(text, title) {
+    if (/\bATM\s?(?:출금|인출|withdrawal)/i.test(text)) return 'ATM 출금';
     for (const re of MERCHANT_PATTERNS) {
       re.lastIndex = 0;
       for (const m of text.matchAll(re)) {
@@ -110,9 +117,12 @@
     const text = title && !body.includes(title) ? `${title} ${body}`.trim() : body || title;
     if (!text) return { ok: false, reason: '내용 없음' };
     if (IGNORE.test(text)) return { ok: false, reason: '결제 내역이 아닌 알림 (인증·안내·실패 등)' };
+    if (HOLD.test(text)) return { ok: false, reason: '결제 전 금액 보류(hold) 알림 — 실제 결제 알림으로 기록' };
     const amounts = findAmounts(text);
     if (!amounts.length) return { ok: false, reason: '금액을 찾지 못함' };
     const refund = REFUND.test(text) && !NOT_REFUND.test(text);
+    if (STATEMENT.test(text) && !refund) return { ok: false, reason: '결제 내역이 아닌 알림 (인증·안내·실패 등)' };
+    if (SG_HINT.test(text)) for (const a of amounts) if (!a.currency && a.raw.startsWith('$')) a.currency = 'SGD';
     const income = refund || (INCOME.test(text) && !NOT_REFUND.test(text));
     if (!income && !EXPENSE.test(text)) return { ok: false, reason: '결제·입금 관련 단어가 없음' };
     return {
@@ -134,7 +144,8 @@
     ['transport', /\bgrab\b(?!\s?(food|mart|pay))|gojek|tada|comfort|\bcdg\b|taxi|transit ?link|simply ?go|\bbus\b|\bmrt\b|ez-?link|카카오[\s_]?(?:t|택)|택시|버스|지하철|코레일|ktx|srt|티머니|주유|\bshell\b|esso|caltex|\bspc\b|parking|주차/i],
     ['living', /ntuc|fair ?price|cold storage|giant|sheng siong|don ?don ?donki|daiso|7-?eleven|cheers|grab ?mart|redmart|이마트|홈플러스|롯데마트|다이소|gs25|\bcu\b|세븐일레븐|편의점|마트/i],
     ['shopping', /shopee|lazada|amazon|taobao|uniqlo|zara|h&m|ikea|qoo10|쿠팡|무신사|11번가|지마켓|g마켓|올리브영|에이블리|지그재그/i],
-    ['phone', /singtel|starhub|\bm1\b|circles|giga|simba|\bskt\b|\bkt\b|lg ?u\+|알뜰폰|통신/i],
+    // 통신은 '주거·통신'으로 합침
+    ['housing', /singtel|gomo|starhub|\bm1\b|circles|giga|simba|\bskt\b|\bkt\b|lg ?u\+|알뜰폰|통신/i],
     ['health', /guardian|watsons|clinic|hospital|pharmacy|dental|polyclinic|medical|병원|약국|의원|치과|한의원|외과|내과|피부과|이비인후과/i],
     ['beauty', /hair|salon|barber|\bnails?\b|\bspa\b|beauty|\blash(es)?\b|\bbrows?\b|waxing|미용|헤어|네일|바버|왁싱|속눈썹|뷰티|피부관리|에스테틱/i],
     ['leisure', /netflix|spotify|disney|youtube|steam|playstation|nintendo|cinema|golden village|\bgv\b|shaw|cathay|cgv|롯데시네마|메가박스|영화|멜론|티빙|왓챠/i],

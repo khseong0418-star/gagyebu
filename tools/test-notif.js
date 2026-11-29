@@ -4,7 +4,7 @@ const N = require('../docs/notif.js');
 
 const EXP = [
   { id: 'food', name: '식비' }, { id: 'cafe', name: '카페·간식' }, { id: 'transport', name: '교통' },
-  { id: 'housing', name: '주거·관리비' }, { id: 'phone', name: '통신' }, { id: 'living', name: '생활용품' },
+  { id: 'housing', name: '주거·통신' }, { id: 'living', name: '생활용품' },
   { id: 'shopping', name: '쇼핑' }, { id: 'health', name: '의료·건강' }, { id: 'beauty', name: '미용' }, { id: 'leisure', name: '문화·여가' },
   { id: 'travel', name: '여행' }, { id: 'edu', name: '교육' }, { id: 'gift', name: '경조사·선물' }, { id: 'etc_e', name: '기타' },
 ];
@@ -81,6 +81,18 @@ const cases = [
     want: { type: 'expense', amount: 45, currency: 'SGD', merchant: 'NAILS GLAMOUR ORCHARD', cat: 'beauty' } },
   { app: 'YouTrip', title: 'YouTrip', text: 'You spent SGD 8.50 at BROWNIE POINTS BAKERY',
     want: { type: 'expense', amount: 8.5, currency: 'SGD', merchant: 'BROWNIE POINTS BAKERY', cat: 'cafe' } },
+  // ---- Google Wallet: $만 오지만 UOB 카드라 싱가포르 달러 ----
+  { app: 'Google Wallet', title: 'BUS/MRT', text: '$4.15 with UOB One Debit VISA ••1234',
+    want: { type: 'expense', amount: 4.15, currency: 'SGD', merchant: 'BUS/MRT', cat: 'transport' } },
+  // 환불 문자 끝의 'next statement'는 명세서 안내가 아님
+  { app: 'Messages', title: 'UOB', text: 'A refund of SGD55.30 from Trip.com has been made to your UOB card ending 1234 on 22 Nov 2026. The refund will be posted in your next statement.',
+    want: { type: 'income', refund: true, amount: 55.3, currency: 'SGD', merchant: 'Trip.com', cat: 'travel' } },
+  // 통신비 → 주거·통신
+  { app: 'Gmail', title: 'GOMO by Singtel', text: 'Your GOMO plan has renewed. SGD 13.99 has been charged to your card ending 1234.',
+    want: { type: 'expense', amount: 13.99, currency: 'SGD', cat: 'housing' } },
+  // ATM 출금은 'ATM 출금'으로 기록
+  { app: 'KB Star Banking', title: '출금 100,000원', text: '홍*동님 11/26 14:35 123456**789 ATM출금 100,000 잔액1,000,000',
+    want: { type: 'expense', amount: 100000, currency: 'KRW', merchant: 'ATM 출금' } },
   // ---- KB Pay 카드 사용 알림 (가맹점 이름이 온전함 → KB스타뱅킹 출금 알림보다 우선) ----
   { app: 'KB Pay', title: 'KB Pay', text: 'KB국민체크(1234) 홍*동님 11/24 18:42 11,586원 행복온누리약국 사용',
     want: { type: 'expense', amount: 11586, currency: 'KRW', merchant: '행복온누리약국', cat: 'health' } },
@@ -105,6 +117,10 @@ const cases = [
   { app: 'WhatsApp', title: 'Mum', text: 'Can you buy dinner? I will give you $20 later', want: null },
   { app: '현대카드', title: '현대카드', text: '[현대카드] 12월 결제예정금액은 1,234,000원입니다.', want: null },
   { app: 'Shopee', title: 'Shopee', text: 'Flash sale! 50% off everything, from $1. Shop now!', want: null },
+  // 결제 전 금액 보류: 실제 결제 알림이 따로 오므로 기록하지 않음
+  { app: 'Grab', title: 'S$23.60 is currently on hold', text: "You'll only be charged the final amount once the service is complete. Any unused amount will be returned to your payment method.", want: null },
+  { app: 'TADA', title: 'Authorisation Hold Placed', text: "$38.56 is on hold on your payment method. You'll only be charged the final amount when your trip is completed.", want: null },
+  { app: 'UOB', title: 'UOB', text: 'Your credit card statement is ready. Statement balance SGD 1,234.56, minimum due SGD 50.00.', want: null },
 ];
 
 let pass = 0, fail = 0;

@@ -285,7 +285,7 @@ button.row:active { background: var(--press); }
 .row > svg { width: 18px; height: 18px; color: var(--muted); }
 .cur-sym { font-size: 14px; font-weight: 800; color: var(--ink-2); }
 .add-row { display: flex; gap: 8px; margin-top: 12px; }
-.add-row .btn { height: 46px; }
+.add-row .btn { height: 46px; flex: none; white-space: nowrap; }
 
 /* 버튼 */
 .btn {
@@ -478,6 +478,17 @@ a.row:active { background: var(--press); }
 .log-note { margin-top: 4px; font-size: 13px; font-weight: 700; }
 .log-note .link-btn { margin: 0; padding: 0; font-size: 13px; text-align: left; }
 .chip.log-rec { margin-top: 8px; color: var(--accent-ink); }
+/* 끌어서 순서 바꾸기 */
+.drag-handle {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 36px; height: 36px; margin: -6px -4px -6px -8px; color: var(--muted);
+  touch-action: none; cursor: grab;
+}
+.drag-handle svg { width: 20px; height: 20px; }
+.sorting { -webkit-user-select: none; user-select: none; }
+.sorting .dragging { cursor: grabbing; }
+.row.dragging { background: var(--accent-soft); }
+.chip.dragging { transform: scale(1.08); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); border-color: var(--accent); }
 .steps { margin: 10px 0; padding-left: 22px; font-size: 14.5px; line-height: 1.6; }
 .steps li + li { margin-top: 8px; }
 textarea.input.area { height: auto; min-height: 120px; padding: 12px 14px; resize: vertical; font-size: 15px; line-height: 1.5; }

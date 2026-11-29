@@ -1,6 +1,6 @@
 'use strict';
 /* 가계부 — 오프라인 PWA. 모든 데이터는 이 기기(localStorage)에만 저장됩니다. */
-const APP_VERSION = '1.5.2';
+const APP_VERSION = '1.5.3';
 /** 이 화면 코드가 필요로 하는 안드로이드 앱 본체 versionCode (바로 업데이트 묶음에 기록, tools/make-ota.js) */
 const MIN_NATIVE = 6;
 const STORE_KEY = 'gagyebu.v1';
@@ -91,6 +91,71 @@ function learnTags(text, before = '') {
 /** 목록에서 상세 미리보기 (#태그는 색으로 구분) */
 const detailHtml = s => esc(oneLine(s)).replace(/(^|\s)(#[^\s#&<]+)/g, '$1<b class="tg">$2</b>');
 /** 상세 입력칸 위 태그 칩 */
+/**
+ * 끌어서 순서 바꾸기 (터치·마우스 공통).
+ * handle이 있으면 손잡이를 누르는 즉시, 없으면 항목을 길게 눌러서(0.35초) 시작합니다.
+ * 끄는 동안 손가락이 지나가는 자리로 항목이 바로 옮겨지고, 놓으면 onDrop(항목들 순서)를 부릅니다.
+ */
+function dragSort(box, { item, handle = null, axis = 'y', onDrop }) {
+  let drag = null, wait = null, swallowUntil = 0;
+  const stopWait = () => { if (wait) { clearTimeout(wait.timer); wait = null; } };
+  const move = e => {
+    if (wait && Math.hypot(e.clientX - wait.x, e.clientY - wait.y) > 8) { stopWait(); unlisten(); }
+    if (!drag || e.pointerId !== drag.id) return;
+    e.preventDefault();
+    const hit = document.elementFromPoint(e.clientX, e.clientY);
+    const over = hit && hit.closest(item);
+    if (!over || over === drag.el || over.parentNode !== drag.el.parentNode) return;
+    const r = over.getBoundingClientRect();
+    const after = axis === 'x' ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
+    over.parentNode.insertBefore(drag.el, after ? over.nextSibling : over);
+  };
+  const up = e => {
+    stopWait();
+    unlisten();
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    const el = drag.el;
+    drag = null;
+    el.classList.remove('dragging');
+    box.classList.remove('sorting');
+    swallowUntil = Date.now() + 400; // 놓을 때 생기는 '누름'으로 태그가 켜지거나 꺼지지 않게
+    onDrop($$(item, el.parentNode));
+  };
+  const listen = () => {
+    window.addEventListener('pointermove', move, { passive: false });
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+  const unlisten = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+  };
+  const begin = (el, id) => {
+    drag = { el, id };
+    el.classList.add('dragging');
+    box.classList.add('sorting');
+  };
+  box.addEventListener('pointerdown', e => {
+    if (drag || wait || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const el = e.target.closest(item);
+    if (!el || !box.contains(el)) return;
+    if (handle) {
+      if (!e.target.closest(handle)) return;
+      e.preventDefault();
+      begin(el, e.pointerId);
+      listen();
+      return;
+    }
+    wait = { x: e.clientX, y: e.clientY, timer: setTimeout(() => { wait = null; begin(el, e.pointerId); }, 350) };
+    listen();
+  });
+  // 끄는 동안 화면이 스크롤되지 않게 (길게 누른 뒤 움직일 때)
+  box.addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
+  box.addEventListener('contextmenu', e => { if (drag || wait) e.preventDefault(); });
+  box.addEventListener('click', e => { if (Date.now() < swallowUntil) { e.stopPropagation(); e.preventDefault(); } }, true);
+}
+
 function mountTags(box, ta) {
   let delMode = false; // '✕ 삭제'를 누르면 태그를 눌러 지우는 상태
   const draw = () => {
@@ -137,6 +202,19 @@ function mountTags(box, ta) {
     inp.addEventListener('blur', () => finish(true));
   });
   ta.addEventListener('input', draw);
+  // 태그를 길게 눌러 끌면 순서 변경
+  dragSort(box, {
+    item: '[data-tag]',
+    axis: 'x',
+    onDrop: els => {
+      const order = els.map(el => el.dataset.tag);
+      if (order.join('\n') !== S.tags.join('\n')) {
+        S.tags = [...order, ...S.tags.filter(t => !order.includes(t))];
+        save();
+      }
+      draw();
+    },
+  });
   draw();
 }
 /** 여러 줄 입력칸이 내용에 맞게 늘어나게 */
@@ -156,6 +234,7 @@ const ICON = {
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   chev: '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
   up: '<svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+  grip: '<svg viewBox="0 0 24 24"><path d="M5 8h14M5 12h14M5 16h14"/></svg>',
   edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>',
   check: '<svg viewBox="0 0 24 24" style="color:var(--accent-ink)"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
 };
@@ -315,8 +394,8 @@ const origLabel = t => (t.ocur ? fmtCur(t.oamt, t.ocur) : t.orig || '');
 /* ================= 데이터 ================= */
 const DEFAULT_CATS = {
   expense: [
-    ['food', '식비', '🍚'], ['cafe', '카페·간식', '☕'], ['transport', '교통', '🚇'], ['housing', '주거·관리비', '🏠'],
-    ['phone', '통신', '📱'], ['living', '생활용품', '🧺'], ['shopping', '쇼핑', '🛍️'], ['health', '의료·건강', '💊'],
+    ['food', '식비', '🍚'], ['cafe', '음료·간식', '☕'], ['transport', '교통', '🚇'], ['housing', '주거·통신', '🏠'],
+    ['living', '생활용품', '🧺'], ['shopping', '쇼핑', '🛍️'], ['health', '의료·건강', '💊'],
     ['beauty', '미용', '💇'], ['leisure', '문화·여가', '🎬'], ['travel', '여행', '✈️'], ['edu', '교육', '📚'], ['gift', '경조사·선물', '🎁'],
     ['parents', '부모님', '👪'], ['etc_e', '기타', '📦'],
   ],
@@ -336,7 +415,33 @@ const ADDED_CATS = [
   { seed: 1, id: 'parents', name: '부모님', icon: '👪' },
   { seed: 2, id: 'beauty', name: '미용', icon: '💇', after: 'health' },
 ];
-const CAT_SEED = Math.max(...ADDED_CATS.map(c => c.seed));
+/**
+ * 업데이트로 바뀐 기본 카테고리 정리 (catSeed 번호 순, 기존 사용자에게 한 번만).
+ * 이름은 사용자가 바꾸지 않은 기본 이름일 때만 바꿈.
+ */
+const CAT_STEPS = [
+  {
+    // v1.5.3: 통신을 주거·관리비에 합쳐 '주거·통신', 카페·간식 → '음료·간식'
+    seed: 3,
+    run(st) {
+      const ex = st.categories.expense;
+      const housing = ex.find(c => c.id === 'housing'), phone = ex.find(c => c.id === 'phone');
+      if (housing && phone) {
+        const move = o => { if (o && o.cat === 'phone') o.cat = 'housing'; };
+        st.tx.forEach(move);
+        st.recurring.forEach(move);
+        st.inbox.forEach(move);
+        st.notifLog.forEach(l => { if (l.autoCat === 'phone') l.autoCat = 'housing'; });
+        st.categories.expense = ex.filter(c => c !== phone);
+        if (housing.name === '주거·관리비') housing.name = '주거·통신';
+      } else if (phone && phone.name === '통신') phone.name = '주거·통신'; // 주거를 지웠으면 통신이 이어받음
+      else if (housing && housing.name === '주거·관리비') housing.name = '주거·통신';
+      const cafe = ex.find(c => c.id === 'cafe');
+      if (cafe && cafe.name === '카페·간식') cafe.name = '음료·간식';
+    },
+  },
+];
+const CAT_SEED = Math.max(...ADDED_CATS.map(c => c.seed), ...CAT_STEPS.map(s => s.seed));
 
 function defaultState() {
   const mk = list => list.map(([id, name, icon]) => ({ id, name, icon }));
@@ -390,7 +495,7 @@ function migrate(d) {
     if (CUR[o.ocur]) return { ocur: o.ocur, oamt: num(o.oamt), orate: num(o.orate) || undefined };
     return { orig: `${str(o.ocur, 3)} ${num(o.oamt).toLocaleString('ko-KR')}` };
   };
-  return {
+  const out = {
     version: 1,
     settings: {
       currency,
@@ -451,6 +556,8 @@ function migrate(d) {
         ...origFields(r),
       })),
   };
+  for (const step of CAT_STEPS) if (step.seed > num(ds.catSeed)) step.run(out);
+  return out;
 }
 function load() {
   try {
@@ -1489,13 +1596,14 @@ function openTags() {
     title: '태그 관리',
     live: true,
     body: () => `
-      ${S.tags.length ? `<div class="card-in list">${S.tags.map((t, i) => `<div class="row"><span class="grow">#${esc(t)}</span>
-        <button class="icon-btn sm" data-x="up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="위로">${ICON.up}</button>
+      ${S.tags.length ? `<div class="card-in list">${S.tags.map((t, i) => `<div class="row tag-row" data-tag-key="${esc(t)}">
+        <span class="drag-handle" aria-label="끌어서 순서 바꾸기">${ICON.grip}</span><span class="grow">#${esc(t)}</span>
         <button class="icon-btn sm" data-x="del" data-i="${i}" aria-label="삭제">${ICON.close}</button></div>`).join('')}</div>`
         : '<p class="empty-sm">태그가 없어요</p>'}
       <div class="add-row"><input id="t-new" class="input" maxlength="${TAG_MAX + 1}" placeholder="예: 업무, 정산필요" autocomplete="off" enterkeyhint="done">
         <button class="btn primary" data-x="add">추가</button></div>
-      <p class="hint">내역 입력 화면의 상세 칸 위에 이 순서대로 보여요. 누르면 상세에 #태그가 들어가고, 한 번 더 누르면 빠져요.
+      <p class="hint">내역 입력 화면의 상세 칸 위에 이 순서대로 보여요. 왼쪽 ≡를 잡고 끌거나, 입력 화면에서 태그를 길게 눌러 끌면 순서가 바뀌어요.
+        누르면 상세에 #태그가 들어가고, 한 번 더 누르면 빠져요.
         상세에 #태그를 직접 써서 저장해도 여기에 자동으로 추가돼요. 띄어쓰기는 빼고 저장돼요.
         입력 화면에서 ‘✕ 삭제’를 누른 뒤 태그를 눌러도 지울 수 있어요. 태그를 지워도 지난 내역의 상세 글은 그대로예요.</p>`,
     mount(w) {
@@ -1514,7 +1622,16 @@ function openTags() {
         const i = Number(b.dataset.i);
         if (b.dataset.x === 'add') add();
         else if (b.dataset.x === 'del') removeTag(S.tags[i], commit);
-        else if (b.dataset.x === 'up' && i > 0) { [S.tags[i - 1], S.tags[i]] = [S.tags[i], S.tags[i - 1]]; commit(); }
+      });
+      dragSort(body, {
+        item: '.tag-row',
+        handle: '.drag-handle',
+        onDrop: els => {
+          const order = els.map(el => el.dataset.tagKey);
+          if (order.join('\n') === S.tags.join('\n')) return;
+          S.tags = [...order, ...S.tags.filter(t => !order.includes(t))];
+          commit();
+        },
       });
       body.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 't-new') { e.preventDefault(); add(); } });
     },
