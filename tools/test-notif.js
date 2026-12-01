@@ -6,7 +6,7 @@ const EXP = [
   { id: 'food', name: '식비' }, { id: 'cafe', name: '카페·간식' }, { id: 'transport', name: '교통' },
   { id: 'housing', name: '주거·통신' }, { id: 'living', name: '생활용품' },
   { id: 'shopping', name: '쇼핑' }, { id: 'health', name: '의료·건강' }, { id: 'beauty', name: '미용' }, { id: 'leisure', name: '문화·여가' },
-  { id: 'travel', name: '여행' }, { id: 'edu', name: '교육' }, { id: 'gift', name: '경조사·선물' }, { id: 'etc_e', name: '기타' },
+  { id: 'travel', name: '여행' }, { id: 'edu', name: '교육' }, { id: 'gift', name: '경조사·선물' }, { id: 'dues', name: '회비' }, { id: 'etc_e', name: '기타' },
 ];
 const INC = [
   { id: 'salary', name: '급여' }, { id: 'bonus', name: '상여' }, { id: 'interest', name: '이자·투자' },
@@ -87,6 +87,15 @@ const cases = [
   // 환불 문자 끝의 'next statement'는 명세서 안내가 아님
   { app: 'Messages', title: 'UOB', text: 'A refund of SGD55.30 from Trip.com has been made to your UOB card ending 1234 on 22 Nov 2026. The refund will be posted in your next statement.',
     want: { type: 'income', refund: true, amount: 55.3, currency: 'SGD', merchant: 'Trip.com', cat: 'travel' } },
+  // UOB 결제 승인 요청: 가맹점은 'to' 뒤
+  { app: 'UOB TMRW', title: 'UOB TMRW', text: 'Tap here to approve or reject your payment of SGD 25.00 to SHOPEE_SG with your UOB card ending with 1234 on 27 Nov 2026, 12:03 PM SGT',
+    want: { type: 'expense', amount: 25, currency: 'SGD', merchant: 'SHOPEE_SG' } },
+  // 송금: 받는 사람이 메모
+  { app: '카카오뱅크', title: '출금 30,000원', text: '입출금통장(1234) → 김철수\n잔액 100,000원',
+    want: { type: 'expense', amount: 30000, currency: 'KRW', merchant: '김철수' } },
+  // 모임통장으로 보낸 돈 → 회비
+  { app: '카카오뱅크', title: '출금 30,000원', text: '입출금통장(1234) → 축구동호회 모임통장\n잔액 100,000원',
+    want: { type: 'expense', amount: 30000, currency: 'KRW', cat: 'dues' } },
   // 통신비 → 주거·통신
   { app: 'Gmail', title: 'GOMO by Singtel', text: 'Your GOMO plan has renewed. SGD 13.99 has been charged to your card ending 1234.',
     want: { type: 'expense', amount: 13.99, currency: 'SGD', cat: 'housing' } },
@@ -117,6 +126,9 @@ const cases = [
   { app: 'WhatsApp', title: 'Mum', text: 'Can you buy dinner? I will give you $20 later', want: null },
   { app: '현대카드', title: '현대카드', text: '[현대카드] 12월 결제예정금액은 1,234,000원입니다.', want: null },
   { app: 'Shopee', title: 'Shopee', text: 'Flash sale! 50% off everything, from $1. Shop now!', want: null },
+  // 청약·적금 등 저축 이체는 지출이 아님
+  { app: '우리WON뱅킹', title: '우리WON뱅킹 입출금알림', text: '[출금] 114회-홍길동-청약 20,000원 1002-***-123***계좌 12/01 03:19:55', want: null },
+  { app: 'KB Star Banking', title: '출금 700,000원', text: '홍*동님 11/23 21:05 123456**789 청년도약자동 기일출금 700,000 잔액1,000,000', want: null },
   // 결제 전 금액 보류: 실제 결제 알림이 따로 오므로 기록하지 않음
   { app: 'Grab', title: 'S$23.60 is currently on hold', text: "You'll only be charged the final amount once the service is complete. Any unused amount will be returned to your payment method.", want: null },
   { app: 'TADA', title: 'Authorisation Hold Placed', text: "$38.56 is on hold on your payment method. You'll only be charged the final amount when your trip is completed.", want: null },

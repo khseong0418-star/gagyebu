@@ -38,6 +38,8 @@
   const IGNORE = /(\botp\b|one[- ]?time|verification code|인증\s?번호|비밀번호|결제\s?예정|청구\s?(금액|예정)|minimum payment|payment due|due date|reminder|declined|unsuccessful|failed|거절|실패|한도\s?초과|이벤트|혜택|쿠폰|coupon|promo|% off|\boffer\b)/i;
   // 명세서 안내 (단, "환불은 다음 명세서에 반영"처럼 환불을 알리는 문구는 기록)
   const STATEMENT = /statement/i;
+  // 저축성 이체 (청약·적금·청년도약 등): 지출이 아니라 내 돈을 옮기는 것 ('저축은행' 카드 결제는 제외)
+  const SAVINGS = /(청약|적금|청년\s?도약|저축(?!은행)|\bISA\b)/i;
   // 결제 전 금액 보류 (Grab·TADA 등): 실제 결제 알림이 따로 옴
   const HOLD = /(\bon hold\b|authori[sz]ation hold|hold placed|pre-?authori[sz]ation)/i;
   // 싱가포르 은행·결제 이름이 있으면 $만 붙은 금액은 싱가포르 달러 (Google Wallet: "$4.15 with UOB One Debit")
@@ -56,11 +58,14 @@
     // 가맹점: 스타벅스 / Merchant: GRAB
     new RegExp('(?:가맹점|사용처|merchant)\\s*[:：]\\s*(.+?)' + STOP_KO, 'gi'),
     new RegExp('\\bat\\s+([^\\n]+?)' + STOP_EN, 'gi'),
-    new RegExp('\\b(?:paid|sent|transfer(?:red)?(?:\\s+of)?|payment(?:\\s+of)?)\\s+(?:\\S+\\s+)?to\\s+([^\\n]+?)' + STOP_EN, 'gi'),
+    // paid S$5 to X / payment of SGD 25.00 to SHOPEE_SG (금액이 두 낱말일 수 있음)
+    new RegExp('\\b(?:paid|sent|transfer(?:red)?(?:\\s+of)?|payment(?:\\s+of)?)\\s+(?:\\S+\\s+){0,2}to\\s+([^\\n]+?)' + STOP_EN, 'gi'),
     new RegExp('\\bto\\s+([^\\n]+?)' + STOP_EN, 'gi'),
     new RegExp('\\bfrom\\s+([^\\n]+?)' + STOP_EN, 'gi'),
     // 계좌 입출금 (KB스타뱅킹 등): 11/18 09:59 123456**789 카카오_택 체크카드출금 8,000 잔액…
     new RegExp('\\d+\\*+\\d+\\s+(.+?)\\s+\\S*(?:출금|입금|이체)(?:\\s?취소)?\\s+[\\d,]+', 'g'),
+    // 송금 (카카오뱅크 등): 출금 30,000원 입출금통장(1234) → 받는 사람 잔액…
+    new RegExp('(?:통장|계좌)(?:\\(\\d+\\))?\\s*→\\s*(.+?)' + STOP_KO, 'g'),
     // 카드 앱 (KB Pay 등): 11/24 18:42 11,586원 행복온누리약국 사용 / … 취소
     /[\d,]+원\s+(.+?)\s+(?:(?:사용|승인|결제)(?:\s?취소)?|취소)$/g,
     // 11/17 12:34 스타벅스 누적…
@@ -122,6 +127,7 @@
     if (!amounts.length) return { ok: false, reason: '금액을 찾지 못함' };
     const refund = REFUND.test(text) && !NOT_REFUND.test(text);
     if (STATEMENT.test(text) && !refund) return { ok: false, reason: '결제 내역이 아닌 알림 (인증·안내·실패 등)' };
+    if (SAVINGS.test(text) && !refund) return { ok: false, reason: '청약·적금 등 저축 이체 (지출 아님)' };
     if (SG_HINT.test(text)) for (const a of amounts) if (!a.currency && a.raw.startsWith('$')) a.currency = 'SGD';
     const income = refund || (INCOME.test(text) && !NOT_REFUND.test(text));
     if (!income && !EXPENSE.test(text)) return { ok: false, reason: '결제·입금 관련 단어가 없음' };
@@ -139,7 +145,7 @@
   /* ---------- 카테고리 추정 ---------- */
   const normKey = s => String(s || '').toLowerCase().replace(/[^a-z0-9가-힣]/g, '');
   const KEYWORDS = [
-    ['food', /grab\s?food|foodpanda|deliveroo|mcdonald|kfc|burger|subway|kopitiam|koufu|food ?(court|republic)|restaurant|hawker|bistro|kitchen|식당|배달의민족|배민|요기요|쿠팡이츠|김밥|치킨|분식|맥도날드|버거/i],
+    ['food', /grab\s?food|foodpanda|deliveroo|mcdonald|kfc|burger|subway|kopitiam|koufu|food ?(court|republic)|restaurant|hawker|bistro|kitchen|gourmet|eatery|delicac|noodle|canteen|chicken rice|yong tau|mala|dim sum|prata|nasi|식당|배달의민족|배민|요기요|쿠팡이츠|김밥|치킨|분식|맥도날드|버거/i],
     ['cafe', /starbucks|coffee|cafe|café|toast ?box|ya ?kun|luckin|bubble ?tea|boba|bakery|스타벅스|커피|카페|이디야|투썸|메가커피|빽다방|컴포즈|베이커리|파리바게뜨|뚜레쥬르/i],
     ['transport', /\bgrab\b(?!\s?(food|mart|pay))|gojek|tada|comfort|\bcdg\b|taxi|transit ?link|simply ?go|\bbus\b|\bmrt\b|ez-?link|카카오[\s_]?(?:t|택)|택시|버스|지하철|코레일|ktx|srt|티머니|주유|\bshell\b|esso|caltex|\bspc\b|parking|주차/i],
     ['living', /ntuc|fair ?price|cold storage|giant|sheng siong|don ?don ?donki|daiso|7-?eleven|cheers|grab ?mart|redmart|이마트|홈플러스|롯데마트|다이소|gs25|\bcu\b|세븐일레븐|편의점|마트/i],
@@ -151,6 +157,7 @@
     ['leisure', /netflix|spotify|disney|youtube|steam|playstation|nintendo|cinema|golden village|\bgv\b|shaw|cathay|cgv|롯데시네마|메가박스|영화|멜론|티빙|왓챠/i],
     ['travel', /airbnb|agoda|booking\.com|expedia|trip\.com|hotel|scoot|singapore airlines|airasia|jetstar|klook|항공|호텔|여기어때|야놀자/i],
     ['housing', /\brent\b|월세|관리비|sp services|sp group|utilities|town council|전기요금|도시가스|수도요금/i],
+    ['dues', /회비|동호회|모임\s?통장|membership fee|club fee|\bdues\b/i],
     ['edu', /udemy|coursera|kinokuniya|popular book|book ?store|교보|서점|yes24|알라딘|학원/i],
   ];
   const INCOME_KEYWORDS = [

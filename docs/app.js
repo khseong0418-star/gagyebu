@@ -1,6 +1,6 @@
 'use strict';
 /* 가계부 — 오프라인 PWA. 모든 데이터는 이 기기(localStorage)에만 저장됩니다. */
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.6.2';
 /** 이 화면 코드가 필요로 하는 안드로이드 앱 본체 versionCode (바로 업데이트 묶음에 기록, tools/make-ota.js) */
 const MIN_NATIVE = 6;
 const STORE_KEY = 'gagyebu.v1';
@@ -414,7 +414,7 @@ const DEFAULT_CATS = {
   expense: [
     ['food', '식비', '🍚'], ['cafe', '음료·간식', '☕'], ['transport', '교통', '🚇'], ['housing', '주거·통신', '🏠'],
     ['living', '생활용품', '🧺'], ['shopping', '쇼핑', '🛍️'], ['health', '의료·건강', '💊'],
-    ['beauty', '미용', '💇'], ['leisure', '문화·여가', '🎬'], ['travel', '여행', '✈️'], ['edu', '교육', '📚'], ['gift', '경조사·선물', '🎁'],
+    ['beauty', '미용', '💇'], ['leisure', '문화·여가', '🎬'], ['travel', '여행', '✈️'], ['edu', '교육', '📚'], ['gift', '경조사·선물', '🎁'], ['dues', '회비', '🤝', 1],
     ['parents', '부모님', '👪'], ['etc_e', '기타', '📦'],
   ],
   income: [
@@ -424,7 +424,7 @@ const DEFAULT_CATS = {
 };
 const EMOJIS = ['🍚', '🍜', '🍔', '🍱', '☕', '🧋', '🍺', '🍰', '🚇', '🚕', '🚗', '⛽', '🏠', '💡', '📱', '💻',
   '🧺', '🛒', '🛍️', '👕', '💄', '💇', '💊', '🏥', '🏋️', '🎬', '🎮', '🎵', '✈️', '🏨', '📚', '🎓',
-  '🎁', '💐', '👪', '🐶', '👶', '🔧', '🧾', '💳', '🏦', '📦', '💼', '🎉', '📈', '💰', '🔁', '💌', '💵'];
+  '🎁', '💐', '🤝', '👪', '🐶', '👶', '🔧', '🧾', '💳', '🏦', '📦', '💼', '🎉', '📈', '💰', '🔁', '💌', '💵'];
 /**
  * 업데이트로 새로 생긴 기본 카테고리 (catSeed 번호 순). 기존 사용자에게 한 번만 추가하고,
  * 사용자가 지운 뒤에는 다시 넣지 않습니다. after: 그 카테고리 바로 뒤에 넣음 (없으면 '기타' 앞).
@@ -432,6 +432,8 @@ const EMOJIS = ['🍚', '🍜', '🍔', '🍱', '☕', '🧋', '🍺', '🍰', '
 const ADDED_CATS = [
   { seed: 1, id: 'parents', name: '부모님', icon: '👪' },
   { seed: 2, id: 'beauty', name: '미용', icon: '💇', after: 'health' },
+  // v1.6.2: 모임·동호회 회비 (기본으로 지출 합계에서 뺌, 카테고리 편집에서 바꿀 수 있음)
+  { seed: 4, id: 'dues', name: '회비', icon: '🤝', after: 'gift', excl: 1 },
 ];
 /**
  * 업데이트로 바뀐 기본 카테고리 정리 (catSeed 번호 순, 기존 사용자에게 한 번만).
@@ -462,7 +464,7 @@ const CAT_STEPS = [
 const CAT_SEED = Math.max(...ADDED_CATS.map(c => c.seed), ...CAT_STEPS.map(s => s.seed));
 
 function defaultState() {
-  const mk = list => list.map(([id, name, icon]) => ({ id, name, icon }));
+  const mk = list => list.map(([id, name, icon, excl]) => (excl ? { id, name, icon, excl: 1 } : { id, name, icon }));
   return {
     version: 1,
     settings: {
@@ -486,7 +488,7 @@ function seedCats(list, seen) {
     if (c.seed <= seen || out.some(x => x.id === c.id || x.name === c.name)) continue;
     const after = c.after ? out.findIndex(x => x.id === c.after) : -1;
     const etc = out.findIndex(x => x.name === '기타');
-    out.splice(after >= 0 ? after + 1 : etc >= 0 ? etc : out.length, 0, { id: c.id, name: c.name, icon: c.icon });
+    out.splice(after >= 0 ? after + 1 : etc >= 0 ? etc : out.length, 0, c.excl ? { id: c.id, name: c.name, icon: c.icon, excl: 1 } : { id: c.id, name: c.name, icon: c.icon });
   }
   return out;
 }
@@ -497,7 +499,7 @@ function migrate(d) {
     const arr = d.categories && Array.isArray(d.categories[type]) ? d.categories[type] : null;
     const clean = (arr || [])
       .filter(c => c && c.id)
-      .map(c => ({ id: String(c.id), name: String(c.name || '이름 없음').slice(0, 20), icon: String(c.icon || '📦').slice(0, 8) }));
+      .map(c => ({ id: String(c.id), name: String(c.name || '이름 없음').slice(0, 20), icon: String(c.icon || '📦').slice(0, 8), ...(c.excl ? { excl: 1 } : {}) }));
     return clean.length ? clean : base.categories[type];
   };
   const num = v => (typeof v === 'number' && isFinite(v) ? v : Number(v) || 0);
@@ -622,10 +624,16 @@ function dailyAvg(ym, total) {
 }
 /** 환불·결제취소(refund)는 지출에서 빠지는 금액 */
 const signed = t => (t.refund ? -t.amount : t.amount);
+/** '지출 합계에서 빼기'로 설정한 카테고리(회비 등)는 목록에는 보이지만 합계·평균·통계에서는 빠짐 */
+const counted = t => !catOf(t).excl;
 function sums(list) {
-  let inc = 0, exp = 0;
-  for (const t of list) if (t.type === 'income') inc += t.amount; else exp += signed(t);
-  return { inc, exp, net: inc - exp };
+  let inc = 0, exp = 0, excl = 0;
+  for (const t of list) {
+    if (t.type === 'income') inc += t.amount;
+    else if (counted(t)) exp += signed(t);
+    else excl += signed(t);
+  }
+  return { inc, exp, net: inc - exp, excl };
 }
 /** 합계 표시: 환불이 더 많아 음수면 '+금액'(돌려받음)으로 */
 const netMoney = v => (v < 0 ? `<span class="inc-ink">+${money(-v)}</span>` : money(v));
@@ -712,7 +720,7 @@ function renderTop() {
 function viewHome() {
   const list = txOfMonth(UI.month);
   const s = sums(list);
-  let html = summaryCard(s, list.length);
+  let html = summaryCard(s, list);
   if (S.inbox.length) {
     html += `<button class="card nudge inbox-nudge" data-act="inbox"><span>🔔</span>
       <span class="grow">확인이 필요한 결제 알림 <b>${S.inbox.length}건</b></span>${ICON.chev}</button>`;
@@ -726,12 +734,16 @@ function viewHome() {
   return html + txGroups(list);
 }
 
-function summaryCard(s, count) {
+/** 합계에서 빼는 카테고리 이름들 (예: '회비') */
+const exclNames = list => [...new Set(list.filter(t => !counted(t)).map(t => catOf(t).name))].join('·') || '카테고리';
+function summaryCard(s, list) {
+  const count = list.length;
   const avg = dailyAvg(UI.month, s.exp);
   return `<section class="card summary">
     <div class="sum-label">${Number(UI.month.slice(5))}월 지출</div>
     <div class="sum-big">${money(s.exp)}</div>
     <div class="sum-row"><span>${count}건</span>${avg > 0 ? `<span>하루 평균<b>${money(avg)}</b></span>` : ''}</div>
+    ${s.excl ? `<div class="sum-excl">합계에서 뺀 ${esc(exclNames(list))} ${netMoney(s.excl)}</div>` : ''}
   </section>`;
 }
 
@@ -763,12 +775,12 @@ function txGroups(list, { withYear = false } = {}) {
 function txRow(t) {
   const c = catOf(t);
   // 결제수단은 목록에 표시하지 않음 (내역을 누르면 편집 화면에서 볼 수 있음)
-  const sub = [t.time || '', t.memo ? c.name : '', origLabel(t), t.refund ? '↩ 환불·취소' : '', t.rid ? '🔁 반복' : '', t.auto ? '🔔' : '']
+  const sub = [t.time || '', t.memo ? c.name : '', origLabel(t), t.refund ? '↩ 환불·취소' : '', t.rid ? '🔁 반복' : '', c.excl ? '합계 제외' : '', t.auto ? '🔔' : '']
     .filter(Boolean).join(' · ');
   return `<button class="tx" data-act="edit" data-id="${esc(t.id)}">
     <span class="tx-icon">${esc(c.icon)}</span>
     <span class="tx-main"><span class="tx-title">${esc(t.memo || c.name)}</span>${sub ? `<span class="tx-sub">${esc(sub)}</span>` : ''}${t.detail ? `<span class="tx-detail">${detailHtml(t.detail)}</span>` : ''}</span>
-    ${t.refund ? `<span class="tx-amt inc-ink">+${money(t.amount)}</span>` : `<span class="tx-amt">${money(t.amount)}</span>`}
+    ${t.refund ? `<span class="tx-amt inc-ink${c.excl ? ' excl' : ''}">+${money(t.amount)}</span>` : `<span class="tx-amt${c.excl ? ' excl' : ''}">${money(t.amount)}</span>`}
   </button>`;
 }
 
@@ -781,7 +793,7 @@ function viewSearch() {
   });
   if (!res.length) return `<p class="empty-sm">‘${esc(UI.query.trim())}’ 검색 결과가 없어요</p>`;
   const s = sums(res);
-  return `<section class="card search-sum"><span>${res.length}건</span><span>합계 <b>${netMoney(s.exp)}</b></span></section>` +
+  return `<section class="card search-sum"><span>${res.length}건</span><span>합계 <b>${netMoney(s.exp)}</b>${s.excl ? ` <small class="muted">(합계 제외 ${netMoney(s.excl)})</small>` : ''}</span></section>` +
     txGroups(res, { withYear: true });
 }
 
@@ -792,7 +804,7 @@ function viewCalendar() {
   const n = dim(y, m);
   const monthTx = txOfMonth(UI.month);
   const byDay = {};
-  for (const t of monthTx) byDay[t.date] = (byDay[t.date] || 0) + signed(t);
+  for (const t of monthTx) if (counted(t)) byDay[t.date] = (byDay[t.date] || 0) + signed(t);
   const today = todayStr();
   if (ymOf(UI.selDay) !== UI.month) UI.selDay = UI.month === ymOf(today) ? today : `${UI.month}-01`;
   let cells = '';
@@ -887,17 +899,19 @@ function viewStats() {
   const list = txOfMonth(UI.month);
   const byCat = new Map();
   for (const t of list) byCat.set(t.cat, (byCat.get(t.cat) || 0) + signed(t));
-  const rows = [...byCat].sort((a, b) => b[1] - a[1]);
-  const maxV = Math.max(1e-9, ...rows.map(r => r[1]));
+  // 합계에서 빼는 카테고리는 비중 없이 맨 아래에 따로
+  const isExcl = id => !!catOf({ type, cat: id }).excl;
+  const rows = [...byCat].sort((a, b) => isExcl(a[0]) - isExcl(b[0]) || b[1] - a[1]);
+  const maxV = Math.max(1e-9, ...rows.filter(r => !isExcl(r[0])).map(r => r[1]));
 
   const catRows = rows.map(([id, v]) => {
     const c = catOf({ type, cat: id });
     const pct = curV > 0 && v > 0 ? Math.round((v / curV) * 100) : 0;
-    return `<button class="cat-row" data-act="catdetail" data-id="${esc(id)}">
+    return `<button class="cat-row ${c.excl ? 'excl' : ''}" data-act="catdetail" data-id="${esc(id)}">
       <span class="tx-icon">${esc(c.icon)}</span>
       <span class="cat-main">
-        <span class="cat-line"><span class="nm">${esc(c.name)}</span><span class="pct">${v >= 0.005 ? `${pct}%` : v > -0.005 ? '전액 취소' : '환불'}</span><b>${netMoney(v)}</b></span>
-        <span class="bar thin"><i style="width:${(Math.max(0, v / maxV) * 100).toFixed(1)}%"></i></span>
+        <span class="cat-line"><span class="nm">${esc(c.name)}</span><span class="pct">${c.excl ? '합계 제외' : v >= 0.005 ? `${pct}%` : v > -0.005 ? '전액 취소' : '환불'}</span><b>${netMoney(v)}</b></span>
+        ${c.excl ? '' : `<span class="bar thin"><i style="width:${(Math.max(0, v / maxV) * 100).toFixed(1)}%"></i></span>`}
       </span></button>`;
   }).join('');
 
@@ -1424,7 +1438,7 @@ function openCatDetail(type, catId, month) {
       const list = txOfMonth(month).filter(t => t.type === type && t.cat === catId).sort(sortTx);
       if (!list.length) return '<p class="empty-sm">내역이 없어요</p>';
       const s = sums(list);
-      return `<p class="detail-sum">${list.length}건 · <b>${money(s.exp)}</b></p>
+      return `<p class="detail-sum">${list.length}건 · <b>${netMoney(s.exp + s.excl)}</b>${s.excl ? ' <small class="muted">(지출 합계에서 뺀 카테고리)</small>' : ''}</p>
         <ul class="tx-list card-in">${list.map(t => `<li>${txRow(t)}</li>`).join('')}</ul>`;
     },
   });
@@ -1510,7 +1524,7 @@ function openCatManager() {
     live: true,
     body: () => `
       <div class="card-in list">${S.categories[type].map((c, i) => `<div class="row">
-        <span class="row-icon">${esc(c.icon)}</span><span class="grow">${esc(c.name)} <span class="muted">· ${count(type, c.id)}건</span></span>
+        <span class="row-icon">${esc(c.icon)}</span><span class="grow">${esc(c.name)} <span class="muted">· ${count(type, c.id)}건${c.excl ? ' · 합계 제외' : ''}</span></span>
         <button class="icon-btn sm" data-x="up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="위로">${ICON.up}</button>
         <button class="icon-btn sm" data-x="edit" data-i="${i}" aria-label="편집">${ICON.edit}</button></div>`).join('')}</div>
       <button class="btn block" data-x="add">${ICON.plus} 카테고리 추가</button>`,
@@ -1535,7 +1549,9 @@ function openCatEdit(type, cat) {
     body: `<div class="f-label">이름</div>
       <input id="c-name" class="input" maxlength="12" value="${esc(cat ? cat.name : '')}" placeholder="예: 반려동물" autocomplete="off">
       <div class="f-label">아이콘</div>
-      <div class="emoji-grid" id="c-emoji">${(EMOJIS.includes(icon) ? EMOJIS : [icon, ...EMOJIS]).map(e => `<button class="${e === icon ? 'on' : ''}" data-e="${esc(e)}">${esc(e)}</button>`).join('')}</div>`,
+      <div class="emoji-grid" id="c-emoji">${(EMOJIS.includes(icon) ? EMOJIS : [icon, ...EMOJIS]).map(e => `<button class="${e === icon ? 'on' : ''}" data-e="${esc(e)}">${esc(e)}</button>`).join('')}</div>
+      <label class="check"><input type="checkbox" id="c-excl" ${cat && cat.excl ? 'checked' : ''}>
+        <span><b>지출 합계에서 빼기</b><small>이 카테고리 내역은 목록에는 보이지만 월 지출·하루 평균·통계 비중에는 들어가지 않아요 (회비·이체처럼 실제 소비가 아닌 돈)</small></span></label>`,
     footer: `${editing ? '<button class="btn ghost danger-ink" data-f="del">삭제</button>' : ''}<button class="btn primary grow" data-f="save">저장</button>`,
     mount(w) {
       $('#c-emoji', w).addEventListener('click', e => {
@@ -1551,8 +1567,9 @@ function openCatEdit(type, cat) {
         if (b.dataset.f === 'save') {
           const name = $('#c-name', w).value.trim();
           if (!name) { toast('이름을 입력해 주세요'); return; }
-          if (editing) Object.assign(cat, { name, icon });
-          else arr.push({ id: uid(), name, icon });
+          const excl = $('#c-excl', w).checked ? 1 : undefined;
+          if (editing) Object.assign(cat, { name, icon, excl });
+          else arr.push(excl ? { id: uid(), name, icon, excl } : { id: uid(), name, icon });
           commit();
           closeSheet();
           return;
@@ -1790,6 +1807,23 @@ const tkeyOf = (refund, currency, amount, merchant) => `${refund ? 1 : 0}|${curr
  * 계좌에서만 나가는 출금(자동이체·간편결제 등)은 KB스타뱅킹 알림만 오므로 그대로 기록.
  */
 const PREFER = [[KB_PAY, KB_STAR]];
+/** 결제 뒤 가맹점 이름을 다듬어 같은 결제를 한 번 더 알리는 지갑 앱 (Google Wallet, Samsung Wallet) */
+const WALLET_APPS = ['com.google.android.apps.walletnfcrel', 'com.samsung.android.spay'];
+const WALLET_REPEAT_MS = 3 * 60 * 60 * 1000;
+const nameTokens = s => String(s || '').toLowerCase().split(/[^a-z0-9가-힣]+/).filter(t => t.length >= 4);
+/** 같은 지갑 앱의 3시간 안 알림 중 금액이 같고 가맹점 이름이 다르지만 낱말이 겹치는 것이 있으면 같은 결제 */
+function walletRepeat(pkg, hit, merchant, time, selfId) {
+  if (!WALLET_APPS.includes(pkg)) return false;
+  const mine = nameTokens(merchant);
+  if (!mine.length) return false;
+  return S.notifLog.some(l => {
+    if (l.id === selfId || l.pkg !== pkg || !(time > l.time && time - l.time < WALLET_REPEAT_MS)) return false;
+    const q = NP.parse(logSource(l));
+    if (!q.ok || q.refund || !q.merchant || q.merchant === merchant) return false;
+    const sameAmt = q.amounts.some(a => Math.abs(a.amount - hit.amount) < 0.005 && (!a.currency || !hit.currency || a.currency === hit.currency));
+    return sameAmt && nameTokens(q.merchant).some(t => mine.includes(t));
+  });
+}
 /** 1 = a가 우선, -1 = b가 우선, 0 = 짝이 아님 */
 const pairRank = (a, b) => {
   for (const [p, s] of PREFER) {
@@ -1881,6 +1915,9 @@ function analyzeNotif(n, { skipId, logId, paired } = {}) {
     // 이 알림이 우선 앱이면 먼저 적힌 짝 기록을 이 알림 내용으로 바꿈
     replace = { txId: mateTx.id, logId: mate.id };
   }
+  // 지갑 앱이 결제 뒤 가맹점 이름만 다듬어 같은 결제를 다시 알리는 경우 (SMP*SHAN CHENG → Shan Cheng (Ipoh Delicacies))
+  if (!refund && !replace && walletRepeat(n.pkg, hit, p.merchant, time, logId))
+    return { status: 'dup', note: '지갑 앱이 가맹점 이름을 바꿔 다시 보낸 같은 결제' };
   const srcApp = t => (S.notifLog.find(e => e.txId === t.id) || {}).pkg;
   // 결제 직후 취소가 오는 경우가 있으므로 환불 여부까지 같아야 중복으로 봄 (짝 앱끼리는 위에서 따로 처리)
   const twins = S.tx.filter(t => t.id !== skipId && t.auto && t.type === 'expense' && !!t.refund === !!refund && amount !== null && Math.abs(t.amount - amount) < 0.005 && NP.normKey(t.memo) === key && near(t.created || 0)
@@ -2485,12 +2522,18 @@ function maskText(s) {
   return String(s || '')
     .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '***@***')
     .replace(/\d+\*+\d+/g, '***')
+    .replace(/\b\d{3,6}(?:-[\d*]{2,8}){1,3}\**/g, '***-***') // 1002-140-467*** 같은 계좌번호
     .replace(/(잔액|잔고|누적|avail(?:able)?\s*bal(?:ance)?|bal(?:ance)?)(\s*[:：]?\s*(?:S\$|SGD|KRW|US\$|USD|₩|\$)?\s*)[\d,]+(?:\.\d+)?/gi, '$1$2***')
-    .replace(/(ending(?:\s+in)?|끝자리)\s*\d{3,4}/gi, '$1 ****')
+    .replace(/(ending(?:\s+(?:in|with))?|끝자리)\s*\d{3,4}/gi, '$1 ****')
     .replace(/(•{2,}|\*{2,})\d{3,4}/g, '$1****')
     .replace(/\(\d{4}\)/g, '(****)')
     .replace(/[가-힣A-Za-z]\*[가-힣A-Za-z]님/g, '○*○님')
     .replace(/[가-힣]{2,4}님/g, '○○님')
+    .replace(/\b(Hi|Hello|Dear|안녕하세요)\s+[^\s,!.]+/gi, '$1 ○○○') // 인사말 속 이름
+    .replace(/[가-힣]{2,4}(\s*→)/g, '○○○$1') // 보낸 사람 → 받는 곳
+    .replace(/(→\s*)(?![가-힣]*(?:통장|계좌))[가-힣]{2,4}/g, '$1○○○') // 송금 받는 사람 (통장 이름은 남김)
+    .replace(/-[가-힣]{2,4}-/g, '-○○○-') // 114회-이름-청약
+    .replace(/(\*\*\*\s+)\S+(\s+\S*입금)/g, '$1○○○$2') // 계좌 입금의 보낸 사람 (KB: *** 이름 전자금융입금)
     .replace(/\b01[016789][\s-]?\d{3,4}[\s-]?\d{4}\b/g, '010-****-****')
     .replace(/\b0\d{1,2}-\d{3,4}-\d{4}\b/g, '0**-****-****')
     .replace(/(\+65[\s-]?)?\b[3689]\d{3}[\s-]?\d{4}\b/g, '****-****')
@@ -2624,9 +2667,9 @@ function exportCsv() {
     if (/^[=+\-@]/.test(s)) s = "'" + s; // 엑셀 수식 실행 방지
     return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const rows = [['날짜', '시간', '카테고리', `금액(${S.settings.currency})`, '결제수단', '메모', '상세', '원래 통화', '원래 금액', '반복', '알림 자동', '환불']];
+  const rows = [['날짜', '시간', '카테고리', `금액(${S.settings.currency})`, '결제수단', '메모', '상세', '원래 통화', '원래 금액', '반복', '알림 자동', '환불', '합계 제외']];
   const list = expTx().sort((a, b) => a.date.localeCompare(b.date) || (a.created || 0) - (b.created || 0));
-  for (const t of list) rows.push([t.date, t.time || '', catOf(t).name, signed(t), t.method, t.memo, t.detail || '', t.ocur || '', t.ocur ? (t.refund ? -t.oamt : t.oamt) : '', t.rid ? 'Y' : '', t.auto ? 'Y' : '', t.refund ? 'Y' : '']);
+  for (const t of list) rows.push([t.date, t.time || '', catOf(t).name, signed(t), t.method, t.memo, t.detail || '', t.ocur || '', t.ocur ? (t.refund ? -t.oamt : t.oamt) : '', t.rid ? 'Y' : '', t.auto ? 'Y' : '', t.refund ? 'Y' : '', catOf(t).excl ? 'Y' : '']);
   const csv = '﻿' + rows.map(r => r.map((v, i) => (i === 3 || i === 8 ? String(v) : safe(v))).join(',')).join('\r\n');
   if (NATIVE) {
     if (nativeSaveFile(`가계부_${todayStr()}.csv`, 'text/csv', csv, false)) toast(`다운로드/가계부 폴더에 CSV 저장 (${list.length}건)`);
