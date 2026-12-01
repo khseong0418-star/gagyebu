@@ -22,7 +22,7 @@ import android.service.notification.NotificationListenerService;
  *   (알림 받는 부분 자체는 건드리지 않으므로 알림 접근 권한은 그대로)
  */
 public class ListenerWatch extends JobService {
-    private static final int JOB_ID = 4101;
+    static final int JOB_ID = 4101;
     private static final long PERIOD_MS = 15 * 60 * 1000L;
     /** 앱이 막 켜졌을 때 시스템이 스스로 연결할 시간을 줌 */
     static final long GRACE_MS = 4000;
@@ -51,10 +51,14 @@ public class ListenerWatch extends JobService {
         }
     }
 
-    /** 허용됐는데 연결이 끊겨 있으면 다시 연결 요청. force = 연결돼 보여도 요청 (사용자가 직접 누른 경우) */
-    static void ensure(Context c, boolean force) {
+    /**
+     * 허용됐는데 연결이 끊겨 있으면 다시 연결 요청. force = 연결돼 보여도 요청 (사용자가 직접 누른 경우).
+     * why = 분석용 기록에 남길 이유 (resume / job / user)
+     */
+    static void ensure(Context c, boolean force, String why) {
         if (!allowed(c) || (PayNotificationListener.connected && !force)) return;
         Context app = c.getApplicationContext();
+        DiagLog.add(app, "kick", why);
         try {
             NotificationListenerService.requestRebind(new ComponentName(app, PayNotificationListener.class));
         } catch (Exception ignored) {
@@ -75,8 +79,9 @@ public class ListenerWatch extends JobService {
 
     @Override
     public boolean onStartJob(JobParameters params) {
+        DiagLog.jobRan(this);
         main.postDelayed(() -> {
-            ensure(this, false);
+            ensure(this, false, "job");
             jobFinished(params, false);
         }, GRACE_MS);
         return true;

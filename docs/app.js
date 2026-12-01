@@ -1,6 +1,6 @@
 'use strict';
 /* 가계부 — 오프라인 PWA. 모든 데이터는 이 기기(localStorage)에만 저장됩니다. */
-const APP_VERSION = '1.5.3';
+const APP_VERSION = '1.6.0';
 /** 이 화면 코드가 필요로 하는 안드로이드 앱 본체 versionCode (바로 업데이트 묶음에 기록, tools/make-ota.js) */
 const MIN_NATIVE = 6;
 const STORE_KEY = 'gagyebu.v1';
@@ -10,6 +10,24 @@ const NP = window.GagyebuNotif;
 const APK_URL = 'https://khseong0418-star.github.io/gagyebu/gagyebu.apk';
 /** KB Pay(카드 앱)·KB스타뱅킹 패키지 이름 — 같은 결제를 둘 다 알려 주면 KB Pay 것으로 기록 (PREFER) */
 const KB_PAY = 'com.kbcard.cxh.appcard', KB_STAR = 'com.kbstar.kbbank';
+/** 인식 기록 보관 건수 */
+const NOTIF_MAX = 200;
+
+/* ================= 분석용 기록 (화면 코드 쪽) ================= */
+// 앱 열기·알림 처리 묶음·오류 같은 사건을 이 폰에만 최근 300개 남김. '분석용 로그 보내기'를 누를 때만 밖으로 나감
+const DIAG_KEY = 'gagyebu.diag';
+function diagEv(ev, d) {
+  try {
+    const a = JSON.parse(localStorage.getItem(DIAG_KEY) || '[]');
+    a.push(d === undefined ? { t: Date.now(), ev } : { t: Date.now(), ev, d: String(d).slice(0, 300) });
+    localStorage.setItem(DIAG_KEY, JSON.stringify(a.slice(-300)));
+  } catch {}
+}
+function diagEvents() {
+  try { return JSON.parse(localStorage.getItem(DIAG_KEY) || '[]'); } catch { return []; }
+}
+window.addEventListener('error', e => diagEv('error', `${e.message} @${String(e.filename || '').split('/').pop()}:${e.lineno}:${e.colno}`));
+window.addEventListener('unhandledrejection', e => diagEv('error', `promise: ${(e.reason && (e.reason.stack || e.reason.message)) || e.reason}`));
 
 /* ================= 유틸 ================= */
 const $ = (s, el = document) => el.querySelector(s);
@@ -521,7 +539,7 @@ function migrate(d) {
         date: i.date, currency: str(i.currency, 4), amountOrig: num(i.amountOrig), app: str(i.app, 40),
         refund: i.refund ? 1 : undefined,
       })),
-    notifLog: (Array.isArray(d.notifLog) ? d.notifLog : []).slice(0, 100).filter(l => l && typeof l === 'object')
+    notifLog: (Array.isArray(d.notifLog) ? d.notifLog : []).slice(0, NOTIF_MAX).filter(l => l && typeof l === 'object')
       .map(l => ({
         id: str(l.id || uid(), 40), time: num(l.time), app: str(l.app, 40), pkg: str(l.pkg, 120), text: str(l.text, 400),
         status: str(l.status, 10), note: str(l.note, 80), txId: l.txId ? str(l.txId, 40) : undefined,
@@ -960,6 +978,7 @@ function viewSettings() {
     ${setRow('backupSave', '💾', '백업 파일 저장', '다운로드')}
     ${setRow('restore', '📥', '백업에서 복원')}
     ${setRow('csv', '📊', 'CSV 내보내기', '엑셀용')}
+    ${setRow('diag', '🩺', '분석용 로그 보내기', '앱 개선용')}
   </div>
   <p class="hint">모든 데이터는 이 휴대폰 안에만 저장돼요. 앱을 지우거나 Chrome 사이트 데이터를 삭제하면 함께 지워지니 가끔 백업해 두세요.<br>마지막 백업: ${S.settings.lastBackup ? fmtDateTime(S.settings.lastBackup) : '없음'}</p></section>
   ${install}
@@ -1904,7 +1923,7 @@ function processNotif(n) {
   };
   applyNotif(a, entry);
   S.notifLog.unshift(entry);
-  if (S.notifLog.length > 100) S.notifLog.length = 100;
+  if (S.notifLog.length > NOTIF_MAX) S.notifLog.length = NOTIF_MAX;
   return entry;
 }
 /** 임시 거래: 원래 결제 기록(과 이미 적은 취소 기록)을 지우고 인식 기록에 표시 */
@@ -2049,6 +2068,9 @@ function pullNative() {
   const saved = res.filter(r => r.e.status === 'saved').length;
   const review = res.filter(r => r.e.status === 'review').length;
   const temp = res.filter(r => r.first === 'temp').length; // 임시 거래 쌍의 수 (취소 알림 기준)
+  const byStatus = {};
+  for (const r of res) byStatus[r.first] = (byStatus[r.first] || 0) + 1;
+  diagEv('pull', `${list.length}건 ${Object.entries(byStatus).map(([k, v]) => `${k} ${v}`).join(', ')}${list.some(n => n.recovered) ? ' (놓친 알림 포함)' : ''}`);
   commit();
   if (saved || review || temp) {
     const msg = [saved && `결제 알림 ${saved}건 자동 기록`, review && `확인 필요 ${review}건`, temp && `바로 취소된 임시 거래 ${temp}건 지움`].filter(Boolean).join(' · ');
@@ -2130,7 +2152,7 @@ function openNotifLog() {
       if (!S.notifLog.length) {
         return `<p class="empty-sm">아직 인식한 알림이 없어요.<br>${NATIVE ? '금액이 들어 있는 알림이 오면 여기에 표시돼요.' : '안드로이드 앱에서 동작해요.'}</p>`;
       }
-      return '<p class="hint">금액이 들어 있는 알림만 최근 100건까지 보여요. 결제와 상관없는 앱은 ‘이 앱 무시’로 막을 수 있어요. 앱이 업데이트되어 인식 규칙이 바뀌면 ‘다시 인식’으로 예전 알림에도 적용할 수 있어요 (직접 고친 내역은 그대로 둬요).</p>' +
+      return `<p class="hint">금액이 들어 있는 알림만 최근 ${NOTIF_MAX}건까지 보여요. 결제와 상관없는 앱은 ‘이 앱 무시’로 막을 수 있어요. 앱이 업데이트되어 인식 규칙이 바뀌면 ‘다시 인식’으로 예전 알림에도 적용할 수 있어요 (직접 고친 내역은 그대로 둬요).</p>` +
         '<button class="btn block" data-x="redo">🔄 지금 규칙으로 다시 인식</button>' +
         S.notifLog.map(l => {
           const [label, cls] = NOTIF_STATUS[l.status] || [l.status, 'mute'];
@@ -2163,6 +2185,7 @@ function openNotifLog() {
           commit();
         } else if (b.dataset.x === 'redo') {
           const { fixed, added, cleaned } = reprocessLog();
+          diagEv('redo', `새로 ${added}, 고침 ${fixed}, 임시 거래 ${cleaned}`);
           if (fixed || added || cleaned) commit();
           toast(fixed || added || cleaned ? [added && `새로 기록 ${added}건`, fixed && `고침 ${fixed}건`, cleaned && `임시 거래 ${cleaned}건 지움`].filter(Boolean).join(' · ') : '바뀐 내용이 없어요');
         }
@@ -2456,6 +2479,89 @@ function openOta() {
   s.ota = true;
 }
 
+/* ================= 분석용 로그 보내기 ================= */
+/** 알림 문구에서 개인정보를 가림: 계좌·카드 번호, 잔액, ○○님 이름, 이메일, 전화번호, 긴 번호. 금액·가맹점은 남김 */
+function maskText(s) {
+  return String(s || '')
+    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '***@***')
+    .replace(/\d+\*+\d+/g, '***')
+    .replace(/(잔액|잔고|누적|avail(?:able)?\s*bal(?:ance)?|bal(?:ance)?)(\s*[:：]?\s*(?:S\$|SGD|KRW|US\$|USD|₩|\$)?\s*)[\d,]+(?:\.\d+)?/gi, '$1$2***')
+    .replace(/(ending(?:\s+in)?|끝자리)\s*\d{3,4}/gi, '$1 ****')
+    .replace(/(•{2,}|\*{2,})\d{3,4}/g, '$1****')
+    .replace(/\(\d{4}\)/g, '(****)')
+    .replace(/[가-힣A-Za-z]\*[가-힣A-Za-z]님/g, '○*○님')
+    .replace(/[가-힣]{2,4}님/g, '○○님')
+    .replace(/\b01[016789][\s-]?\d{3,4}[\s-]?\d{4}\b/g, '010-****-****')
+    .replace(/\b0\d{1,2}-\d{3,4}-\d{4}\b/g, '0**-****-****')
+    .replace(/(\+65[\s-]?)?\b[3689]\d{3}[\s-]?\d{4}\b/g, '****-****')
+    .replace(/\d{9,}/g, m => '#'.repeat(m.length));
+}
+/** 채팅 앱 알림은 제목이 보낸 사람 이름 */
+const CHAT_APP = /kakao\.talk|whatsapp|telegram|jp\.naver\.line|facebook\.orca|instagram|discord/;
+function buildDiag(mask) {
+  let native = null;
+  try { native = JSON.parse(nativeCall('diagNative', '') || 'null'); } catch {}
+  const mt = s => (mask ? maskText(s) : s);
+  const notifLog = S.notifLog.map(l => {
+    const chat = mask && CHAT_APP.test(l.pkg || '');
+    const src = l.src ? { title: chat ? '(보낸 사람)' : mt(l.src.title), text: mt(l.src.text) } : undefined;
+    return { ...l, text: chat ? `(보낸 사람) · ${mt((l.src && l.src.text) || '')}` : mt(l.text), src };
+  });
+  const hideDetail = o => ({ ...o, detail: o.detail ? (mask ? `(${o.detail.length}자)` : o.detail) : undefined });
+  return JSON.stringify({
+    app: 'gagyebu-diag', format: 1, exported: new Date().toISOString(), tzOffsetMin: -new Date().getTimezoneOffset(), masked: !!mask,
+    web: { version: APP_VERSION, minNative: MIN_NATIVE, ua: navigator.userAgent, storageChars: (localStorage.getItem(STORE_KEY) || '').length },
+    native,
+    settings: S.settings,
+    categories: S.categories,
+    methods: S.methods,
+    tags: S.tags,
+    counts: { tx: S.tx.length, notifLog: S.notifLog.length, inbox: S.inbox.length, recurring: S.recurring.length },
+    notifLog,
+    inbox: S.inbox,
+    tx: S.tx.map(hideDetail),
+    recurring: S.recurring.map(hideDetail),
+    events: diagEvents(),
+  }, null, 1);
+}
+function openDiag() {
+  openSheet({
+    title: '분석용 로그 보내기',
+    body: `<p class="confirm-msg">인식 기록·내역·앱 상태를 파일 하나로 묶어요. OneDrive 등에 올리면 PC에서 열어 알림 인식이나 앱 동작을 분석해 업데이트에 쓸 수 있어요.</p>
+      <label class="check"><input type="checkbox" id="d-mask" checked>
+        <span><b>개인정보 가리기</b><small>계좌·카드 번호, 잔액, ○○님 같은 이름, 이메일·전화번호, 채팅 보낸 사람, 상세 글을 가려요. 금액·가맹점·메모는 남아요. 문구 속 다른 이름은 다 가려지지 않을 수 있어요.</small></span></label>
+      <ul class="steps">
+        <li>인식 기록 ${S.notifLog.length}건 · 내역 ${S.tx.length}건 · 확인 필요 ${S.inbox.length}건</li>
+        <li>앱 상태: ${NATIVE ? (typeof NATIVE.diagNative === 'function' ? '알림 연결, 앱이 꺼진 시각·이유, 지킴이 작업 기록' : '앱 본체가 예전 버전이라 알림 연결·꺼진 기록은 빠져요 (v1.6.0 이상 필요)') : '웹앱이라 화면 쪽 기록만'}</li>
+        <li>화면 기록: 앱 열기·알림 처리·오류 ${diagEvents().length}건</li>
+      </ul>
+      <p class="hint">${NATIVE ? '다운로드/가계부 폴더에도 저장돼요. ' : ''}보내기를 누르면 공유 창에서 고른 곳으로만 나가요. PC에서 보려면 NTU 계정 OneDrive의 <b>Claude_OneDrive/가계부-분석</b> 폴더에 올려 주세요.</p>`,
+    footer: '<button class="btn grow" data-f="save">파일로 저장</button><button class="btn primary grow" data-f="share">보내기</button>',
+    mount(w) {
+      $('.sheet-foot', w).addEventListener('click', async e => {
+        const b = e.target.closest('[data-f]');
+        if (!b) return;
+        const mask = $('#d-mask', w).checked;
+        const d = new Date();
+        const name = `gagyebu-diag-${todayStr()}-${pad(d.getHours())}${pad(d.getMinutes())}${mask ? '' : '-raw'}.json`;
+        const json = buildDiag(mask);
+        diagEv('diag', `${b.dataset.f} ${mask ? 'masked' : 'raw'} ${json.length}자`);
+        if (NATIVE) {
+          if (nativeSaveFile(name, 'application/json', json, b.dataset.f === 'share') && b.dataset.f === 'save') toast('다운로드/가계부 폴더에 저장했어요');
+          return;
+        }
+        const file = new File([json], name, { type: 'application/json' });
+        if (b.dataset.f === 'share' && navigator.canShare && navigator.canShare({ files: [file] })) {
+          try { await navigator.share({ files: [file], title: '가계부 분석용 로그' }); } catch (err) { if (err.name !== 'AbortError') toast('공유하지 못했어요'); }
+          return;
+        }
+        downloadBlob(new Blob([json], { type: 'application/json' }), name);
+        toast('다운로드 폴더에 저장했어요');
+      });
+    },
+  });
+}
+
 /* ================= 백업 / 복원 ================= */
 const backupName = ext => `gagyebu-backup-${todayStr()}.${ext}`;
 const backupJson = () => JSON.stringify({ app: 'gagyebu', version: APP_VERSION, exported: new Date().toISOString(), data: S });
@@ -2603,6 +2709,7 @@ const ACT = {
   recurring: openRecurring,
   backupShare,
   backupSave,
+  diag: openDiag,
   restore: () => $('#file-in').click(),
   csv: exportCsv,
   reset: resetAll,
@@ -2697,6 +2804,7 @@ window.addEventListener('storage', e => {
   let lastVer = null;
   try { lastVer = localStorage.getItem('gagyebu.ver'); localStorage.setItem('gagyebu.ver', APP_VERSION); } catch {}
   if (lastVer && cmpVer(APP_VERSION, lastVer) > 0 && !added) toast(`v${APP_VERSION}로 업데이트했어요`);
+  diagEv('open', `v${APP_VERSION}${NATIVE ? ` · 본체 ${nativeCall('version', '?')} · 알림 ${nativeCall('listenerEnabled', false) ? (nativeCall('listenerConnected', null) === false ? '끊김' : '연결') : '권한 없음'}` : ' · 웹앱'}${lastVer && lastVer !== APP_VERSION ? ` (이전 v${lastVer})` : ''}`);
   const params = new URLSearchParams(location.search);
   const add = params.get('add');
   if (params.has('add') || params.has('source')) history.replaceState(null, '', location.pathname);

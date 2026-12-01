@@ -44,7 +44,13 @@ public class NativeBridge {
     /** 알림 연결을 다시 붙임 (설정의 '알림 연결이 끊겼어요'를 눌렀을 때) */
     @JavascriptInterface
     public void reconnectListener() {
-        act.runOnUiThread(() -> ListenerWatch.ensure(act, true));
+        act.runOnUiThread(() -> ListenerWatch.ensure(act, true, "user"));
+    }
+
+    /** 분석용: 앱 본체 상태·앱이 꺼진 기록·알림 연결 사건 기록 (JSON) */
+    @JavascriptInterface
+    public String diagNative() {
+        return DiagLog.snapshot(act, act.webVer);
     }
 
     @JavascriptInterface

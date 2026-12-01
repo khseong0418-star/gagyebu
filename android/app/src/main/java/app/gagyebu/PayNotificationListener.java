@@ -39,12 +39,14 @@ public class PayNotificationListener extends NotificationListenerService {
             if (list != null) for (StatusBarNotification sbn : list) if (handle(sbn, true)) added++;
         } catch (Exception ignored) {
         }
+        DiagLog.add(this, "connect", added > 0 ? "recovered " + added : null);
         MainActivity.deliverIfOpen(); // 화면이 열려 있으면 연결 상태와 새 알림 반영
     }
 
     @Override
     public void onListenerDisconnected() {
         connected = false;
+        DiagLog.add(this, "disconnect", null);
         // 시스템이 연결을 끊은 경우 다시 붙여 달라고 요청 (안 되면 ListenerWatch가 다시 시도)
         try {
             requestRebind(new ComponentName(this, PayNotificationListener.class));
@@ -101,6 +103,7 @@ public class PayNotificationListener extends NotificationListenerService {
         o.put("time", post);
         if (recovering) o.put("recovered", true);
         PendingStore.add(this, o);
+        DiagLog.add(this, recovering ? "recover" : "notif", pkg); // 내용 없이 보낸 앱만
         return true;
     }
 

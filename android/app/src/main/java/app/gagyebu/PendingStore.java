@@ -67,6 +67,15 @@ final class PendingStore {
         return true;
     }
 
+    /** 아직 화면 코드가 가져가지 않은 알림 수 (분석용) */
+    static synchronized int count(Context c) {
+        try {
+            return new JSONArray(c.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY, "[]")).length();
+        } catch (JSONException e) {
+            return -1;
+        }
+    }
+
     static synchronized String take(Context c) {
         SharedPreferences p = c.getSharedPreferences(PREF, Context.MODE_PRIVATE);
         String s = p.getString(KEY, "[]");
