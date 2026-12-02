@@ -1,6 +1,6 @@
 'use strict';
 /* 가계부 — 오프라인 PWA. 모든 데이터는 이 기기(localStorage)에만 저장됩니다. */
-const APP_VERSION = '1.6.3';
+const APP_VERSION = '1.6.4';
 /** 이 화면 코드가 필요로 하는 안드로이드 앱 본체 versionCode (바로 업데이트 묶음에 기록, tools/make-ota.js) */
 const MIN_NATIVE = 6;
 const STORE_KEY = 'gagyebu.v1';
@@ -267,11 +267,13 @@ const CUR = {
 const curOf = code => CUR[code] || { name: code, sym: `${code} `, dec: 2 };
 const cur = () => curOf(S.settings.currency);
 const fmtNum = (n, dec = cur().dec) => Math.abs(n).toLocaleString('ko-KR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
-/** 아무 통화나 표시 (예: fmtCur(12000, 'KRW') → 12,000원) */
+/** 금액과 단위 사이 띄어쓰기 (줄이 바뀌어도 금액과 단위가 떨어지지 않게 줄바꿈 없는 공백) */
+const CUR_GAP = ' ';
+/** 아무 통화나 표시 (예: fmtCur(12000, 'KRW') → 12,000 원, fmtCur(5, 'SGD') → S$ 5.00) */
 function fmtCur(n, code, { plus = false } = {}) {
-  const c = curOf(code);
+  const c = curOf(code), sym = c.sym.trim();
   const sign = n < 0 ? '-' : plus && n > 0 ? '+' : '';
-  return c.suffix ? `${sign}${fmtNum(n, c.dec)}${c.sym}` : `${sign}${c.sym}${fmtNum(n, c.dec)}`;
+  return c.suffix ? `${sign}${fmtNum(n, c.dec)}${CUR_GAP}${sym}` : `${sign}${sym}${CUR_GAP}${fmtNum(n, c.dec)}`;
 }
 /** 기본 통화로 표시 */
 const money = (n, opts) => fmtCur(n, S.settings.currency, opts);
