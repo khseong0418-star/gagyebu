@@ -1,6 +1,6 @@
 'use strict';
 /* 가계부 — 오프라인 PWA. 모든 데이터는 이 기기(localStorage)에만 저장됩니다. */
-const APP_VERSION = '1.6.5';
+const APP_VERSION = '1.6.6';
 /** 이 화면 코드가 필요로 하는 안드로이드 앱 본체 versionCode (바로 업데이트 묶음에 기록, tools/make-ota.js) */
 const MIN_NATIVE = 6;
 const STORE_KEY = 'gagyebu.v1';
@@ -255,6 +255,7 @@ const ICON = {
   grip: '<svg viewBox="0 0 24 24"><path d="M5 8h14M5 12h14M5 16h14"/></svg>',
   edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/></svg>',
   check: '<svg viewBox="0 0 24 24" style="color:var(--accent-ink)"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
+  bell: '<svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>',
 };
 
 /* ================= 통화 ================= */
@@ -423,6 +424,35 @@ const DEFAULT_CATS = {
     ['salary', '급여', '💼'], ['bonus', '상여', '🎉'], ['interest', '이자·투자', '📈'],
     ['refund', '환급', '🔁'], ['allowance', '용돈', '💌'], ['etc_i', '기타', '💵'],
   ],
+};
+/** 카테고리별 시그니처 컬러 (c: 차트·막대, l: 라이트 파스텔 배경, d: 다크 딥 틴트) */
+const CAT_COLORS = {
+  food:      { c: '#f09c38', l: '#fff1db', d: '#362716' },
+  cafe:      { c: '#34b388', l: '#e3f7ef', d: '#153027' },
+  transport: { c: '#4ba3e3', l: '#e3f2fd', d: '#172b3b' },
+  housing:   { c: '#9b72e6', l: '#efe8fd', d: '#2a213d' },
+  living:    { c: '#59b5c9', l: '#e2f5f9', d: '#172f35' },
+  shopping:  { c: '#ec6d98', l: '#fde7ef', d: '#381d28' },
+  health:    { c: '#4caf6e', l: '#e5f6ea', d: '#193020' },
+  beauty:    { c: '#d97be3', l: '#f8e9fb', d: '#331f38' },
+  leisure:   { c: '#f2785c', l: '#fdebe6', d: '#38211b' },
+  travel:    { c: '#3f8ce8', l: '#e4effe', d: '#18283d' },
+  edu:       { c: '#6e7be6', l: '#eaecfe', d: '#21243d' },
+  gift:      { c: '#e66c6c', l: '#fce8e8', d: '#381e1e' },
+  dues:      { c: '#7ea64b', l: '#eef5e3', d: '#242e18' },
+  parents:   { c: '#d98c4e', l: '#fbf0e4', d: '#362619' },
+  etc_e:     { c: '#8d95a5', l: '#eceef2', d: '#27292e' },
+};
+const CAT_PALETTE = Object.values(CAT_COLORS).slice(0, -1);
+function catColor(id) {
+  if (CAT_COLORS[id]) return CAT_COLORS[id];
+  let h = 0;
+  for (const ch of String(id || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return CAT_PALETTE[h % CAT_PALETTE.length];
+}
+const catStyle = id => {
+  const col = catColor(id);
+  return `--cat-c:${col.c};--cat-l:${col.l};--cat-d:${col.d}`;
 };
 const EMOJIS = ['🍚', '🍜', '🍔', '🍱', '☕', '🧋', '🍺', '🍰', '🚇', '🚕', '🚗', '⛽', '🏠', '💡', '📱', '💻',
   '🧺', '🛒', '🛍️', '👕', '💄', '💇', '💊', '🏥', '🏋️', '🎬', '🎮', '🎵', '✈️', '🏨', '📚', '🎓',
@@ -791,12 +821,17 @@ function txGroups(list, { withYear = false } = {}) {
 function txRow(t) {
   const c = catOf(t);
   // 결제수단은 목록에 표시하지 않음 (내역을 누르면 편집 화면에서 볼 수 있음)
-  const sub = [t.time || '', t.memo ? c.name : '', origLabel(t), t.refund ? '↩ 환불·취소' : '', t.rid ? '🔁 반복' : '', t.excl ? '합계 제외' : '', t.auto ? '🔔' : '']
-    .filter(Boolean).join(' · ');
+  const sub = [t.time || '', t.memo ? c.name : ''].filter(Boolean).join(' · ');
+  const pills = [
+    t.refund ? '<span class="tx-pill ref">환불</span>' : '',
+    t.rid ? '<span class="tx-pill">반복</span>' : '',
+    t.excl ? '<span class="tx-pill">합계 제외</span>' : '',
+  ].join('');
+  const orig = origLabel(t);
   return `<button class="tx" data-act="edit" data-id="${esc(t.id)}">
-    <span class="tx-icon">${esc(c.icon)}</span>
-    <span class="tx-main"><span class="tx-title">${esc(t.memo || c.name)}</span>${sub ? `<span class="tx-sub">${esc(sub)}</span>` : ''}${t.detail ? `<span class="tx-detail">${detailHtml(t.detail)}</span>` : ''}</span>
-    ${t.refund ? `<span class="tx-amt inc-ink${t.excl ? ' excl' : ''}">+${money(t.amount)}</span>` : `<span class="tx-amt${t.excl ? ' excl' : ''}">${money(t.amount)}</span>`}
+    <span class="tx-icon" style="${catStyle(c.id)}">${esc(c.icon)}${t.auto ? `<span class="tx-auto-dot" aria-label="자동 기록">${ICON.bell}</span>` : ''}</span>
+    <span class="tx-main"><span class="tx-title">${esc(t.memo || c.name)}</span>${sub || pills ? `<span class="tx-sub-row">${sub ? `<span class="tx-sub">${esc(sub)}</span>` : ''}${pills}</span>` : ''}${t.detail ? `<span class="tx-detail">${detailHtml(t.detail)}</span>` : ''}</span>
+    <span class="tx-amt-col">${t.refund ? `<span class="tx-amt inc-ink${t.excl ? ' excl' : ''}">+${money(t.amount)}</span>` : `<span class="tx-amt${t.excl ? ' excl' : ''}">${money(t.amount)}</span>`}${orig ? `<span class="tx-orig">${esc(orig)}</span>` : ''}</span>
   </button>`;
 }
 
@@ -820,7 +855,18 @@ function viewCalendar() {
   const n = dim(y, m);
   const monthTx = txOfMonth(UI.month);
   const byDay = {};
-  for (const t of monthTx) if (counted(t)) byDay[t.date] = (byDay[t.date] || 0) + signed(t);
+  const anyDay = new Set();
+  for (const t of monthTx) {
+    anyDay.add(t.date);
+    if (counted(t)) byDay[t.date] = (byDay[t.date] || 0) + signed(t);
+  }
+  // 히트맵 기준: 월세 같은 큰 지출 한 건에 나머지가 묻히지 않게 양수 일별 지출의 중앙값 기준 4단계
+  const posVals = Object.values(byDay).filter(v => v > 0).sort((a, b) => a - b);
+  const med = posVals.length ? posVals[Math.floor(posVals.length * 0.5)] : 0;
+  const hmLevel = v => (!(v > 0) || !med ? '' : v <= med * 0.6 ? 'hm-1' : v <= med * 1.6 ? 'hm-2' : v <= med * 3.5 ? 'hm-3' : 'hm-4');
+  // 무지출 데이: 첫 기록일 이후의 지난 날짜 중 지출이 없는 날에만 초록 점 표시
+  const allDates = expTx().map(t => t.date).sort();
+  const firstRecDate = allDates[0] || '';
   const today = todayStr();
   if (ymOf(UI.selDay) !== UI.month) UI.selDay = UI.month === ymOf(today) ? today : `${UI.month}-01`;
   let cells = '';
@@ -829,10 +875,11 @@ function viewCalendar() {
     const key = `${UI.month}-${pad(d)}`;
     const v = byDay[key];
     const wd = (first + d - 1) % 7;
-    const cls = [key === UI.selDay && 'sel', key === today && 'today', wd === 0 && 'sun', wd === 6 && 'sat'].filter(Boolean).join(' ');
+    const zeroDay = firstRecDate && key >= firstRecDate && key < today && !anyDay.has(key);
+    const cls = [key === UI.selDay && 'sel', key === today && 'today', hmLevel(v), wd === 0 && 'sun', wd === 6 && 'sat'].filter(Boolean).join(' ');
     cells += `<button class="cal-cell ${cls}" data-act="day" data-v="${key}" aria-label="${m}월 ${d}일">
       <span class="cal-d">${d}</span>
-      ${v > 0 ? `<span class="cal-exp">${compact(v)}</span>` : v < 0 ? `<span class="cal-inc">+${compact(-v)}</span>` : ''}
+      ${v > 0 ? `<span class="cal-exp">${compact(v)}</span>` : v < 0 ? `<span class="cal-inc">+${compact(-v)}</span>` : zeroDay ? '<span class="cal-zero" aria-label="무지출"></span>' : ''}
     </button>`;
   }
   const s = sums(monthTx);
@@ -846,6 +893,10 @@ function viewCalendar() {
     <section class="card cal no-swipe-y">
       <div class="cal-wd">${WD.map((w, i) => `<span class="${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${w}</span>`).join('')}</div>
       <div class="cal-grid">${cells}</div>
+      <div class="cal-legend">
+        <span class="cal-legend-item"><span class="cal-zero" style="margin:0"></span>무지출</span>
+        <span class="cal-legend-item"><span class="cal-legend-swatches"><i class="s1"></i><i class="s2"></i><i class="s3"></i><i class="s4"></i></span>적음 → 많음</span>
+      </div>
     </section>
     <header class="day-head"><span>${sd.getMonth() + 1}월 ${sd.getDate()}일 ${WD[sd.getDay()]}요일${UI.selDay === today ? ' · 오늘' : ''}</span>
       <span class="day-sum">${dayList.length ? netMoney(ds.exp) : ''}</span></header>
@@ -895,6 +946,41 @@ function trendChart(months, vals) {
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="최근 6개월 추이">${g}</svg>`;
 }
 
+/** 카테고리별 지출 SVG 도넛 차트 (조각을 누르면 해당 카테고리 내역) */
+function donutChart(rows, curV) {
+  const pos = rows.filter(([, v]) => v > 0);
+  const total = pos.reduce((s, [, v]) => s + v, 0);
+  if (!pos.length || !(total > 0)) return '';
+  const r = 64, sw = 24, cx = 88, cy = 88;
+  const C = 2 * Math.PI * r;
+  const gap = pos.length > 1 ? 2.2 : 0;
+  let offset = 0;
+  const slices = pos.map(([id, v]) => {
+    const col = catColor(id);
+    const c = catOf({ type: 'expense', cat: id });
+    const frac = v / total;
+    const len = Math.max(0.5, frac * C - gap);
+    const dashOffset = C * 0.25 - offset; // 12시 방향 시작
+    offset += frac * C;
+    return `<circle class="slice" data-act="catdetail" data-id="${esc(id)}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${col.c}" stroke-width="${sw}" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${dashOffset.toFixed(2)}"><title>${esc(c.name)} ${money(v)} (${Math.round(frac * 100)}%)</title></circle>`;
+  }).join('');
+  const centerTxt = money(curV);
+  const valFs = centerTxt.length > 11 ? 13 : centerTxt.length > 8 ? 14.5 : 16;
+  const top = pos.slice(0, 5);
+  const legend = top.map(([id]) => {
+    const c = catOf({ type: 'expense', cat: id });
+    return `<span><i style="background:${catColor(id).c}"></i>${esc(c.name)}</span>`;
+  }).join('');
+  return `<div class="donut-wrap">
+    <svg class="donut" viewBox="0 0 176 176" role="img" aria-label="카테고리별 지출 비중">
+      ${slices}
+      <text class="d-lbl" x="${cx}" y="${cy - 7}" text-anchor="middle">${Number(UI.month.slice(5))}월 지출</text>
+      <text class="d-val" x="${cx}" y="${cy + 13}" text-anchor="middle" style="font-size:${valFs}px">${esc(centerTxt)}</text>
+    </svg>
+    <div class="donut-legend">${legend}</div>
+  </div>`;
+}
+
 function viewStats() {
   const type = 'expense';
   const months = Array.from({ length: 6 }, (_, i) => addMonths(UI.month, i - 5));
@@ -923,8 +1009,8 @@ function viewStats() {
   const catRows = rows.map(([id, v]) => {
     const c = catOf({ type, cat: id });
     const pct = curV > 0 && v > 0 ? Math.round((v / curV) * 100) : 0;
-    return `<button class="cat-row" data-act="catdetail" data-id="${esc(id)}">
-      <span class="tx-icon">${esc(c.icon)}</span>
+    return `<button class="cat-row" data-act="catdetail" data-id="${esc(id)}" style="${catStyle(id)}">
+      <span class="tx-icon" style="${catStyle(id)}">${esc(c.icon)}</span>
       <span class="cat-main">
         <span class="cat-line"><span class="nm">${esc(c.name)}</span><span class="pct">${v >= 0.005 ? `${pct}%` : v > -0.005 ? '전액 취소' : '환불'}</span><b>${netMoney(v)}</b></span>
         <span class="bar thin"><i style="width:${(Math.max(0, v / maxV) * 100).toFixed(1)}%"></i></span>
@@ -942,6 +1028,7 @@ function viewStats() {
     </section>
     <section class="card cat-card">
       <h3 class="card-title">카테고리별 지출</h3>
+      ${donutChart(rows, curV)}
       ${catRows || `<p class="empty-sm">${monthLabel(UI.month)} 지출 내역이 없어요</p>`}
     </section>
   </div>`;
@@ -2269,7 +2356,7 @@ function openInbox() {
           const c = catOf(i);
           const rate = rateOf(i.currency);
           const o = CUR[i.currency] ? fmtCur(i.amountOrig, i.currency) : `${i.currency} ${i.amountOrig.toLocaleString('ko-KR')}`;
-          return `<div class="inbox-row"><button class="tx" data-x="rec" data-id="${esc(i.id)}"><span class="tx-icon">${esc(c.icon)}</span>
+          return `<div class="inbox-row"><button class="tx" data-x="rec" data-id="${esc(i.id)}"><span class="tx-icon" style="${catStyle(c.id)}">${esc(c.icon)}</span>
             <span class="tx-main"><span class="tx-title">${esc(i.memo)}</span>
               <span class="tx-sub">${esc(o)} · ${fmtTime(i.time)} · ${esc(i.app)}</span></span>
             <span class="tx-amt ${i.refund ? 'inc-ink' : ''}">${rate > 0 ? (i.refund ? '+' : '≈ ') + money(i.amountOrig / rate) : (i.refund ? '환불 ' : '') + '기록 ›'}</span></button>
