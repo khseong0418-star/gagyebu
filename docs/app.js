@@ -1,6 +1,6 @@
 'use strict';
 /* 가계부 — 오프라인 PWA. 모든 데이터는 이 기기(localStorage)에만 저장됩니다. */
-const APP_VERSION = '1.6.8';
+const APP_VERSION = '1.6.9';
 /** 이 화면 코드가 필요로 하는 안드로이드 앱 본체 versionCode (바로 업데이트 묶음에 기록, tools/make-ota.js) */
 const MIN_NATIVE = 6;
 const STORE_KEY = 'gagyebu.v1';
@@ -736,10 +736,12 @@ function render() {
 function renderTop() {
   const t = $('#topbar');
   if (UI.tab === 'settings') {
+    t.classList.remove('has-month');
     t.innerHTML = '<h1 class="title">설정</h1>';
     return;
   }
   if (UI.tab === 'home' && UI.searchOpen) {
+    t.classList.remove('has-month');
     if (!$('#q')) {
       t.innerHTML = `<button class="icon-btn" data-act="searchClose" aria-label="검색 닫기">${ICON.back}</button>
         <input id="q" class="search-in" type="search" placeholder="메모·카테고리·금액 검색" autocomplete="off" enterkeyhint="search">`;
@@ -754,13 +756,15 @@ function renderTop() {
     return;
   }
   const thisMonth = ymOf(todayStr());
+  t.classList.add('has-month');
   t.innerHTML = `
-    <button class="icon-btn" data-act="prev" aria-label="이전 달">${ICON.left}</button>
-    <button class="month-title" data-act="monthpick">${monthLabel(UI.month)}</button>
-    <button class="icon-btn" data-act="next" aria-label="다음 달">${ICON.right}</button>
-    <span class="grow"></span>
-    ${UI.month !== thisMonth ? '<button class="pill" data-act="thisMonth">이번 달</button>' : ''}
-    ${UI.tab === 'home' ? `<button class="icon-btn" data-act="search" aria-label="검색">${ICON.search}</button>` : ''}`;
+    <span class="top-side">${UI.month !== thisMonth ? '<button class="pill" data-act="thisMonth">이번 달</button>' : ''}</span>
+    <span class="month-nav">
+      <button class="icon-btn" data-act="prev" aria-label="이전 달">${ICON.left}</button>
+      <button class="month-title" data-act="monthpick">${monthLabel(UI.month)}</button>
+      <button class="icon-btn" data-act="next" aria-label="다음 달">${ICON.right}</button>
+    </span>
+    <span class="top-side end">${UI.tab === 'home' ? `<button class="icon-btn" data-act="search" aria-label="검색">${ICON.search}</button>` : ''}</span>`;
 }
 
 /* ---------- 내역(홈) ---------- */

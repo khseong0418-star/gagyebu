@@ -164,8 +164,13 @@ button:disabled { opacity: 0.3; cursor: default; }
   -webkit-backdrop-filter: blur(22px) saturate(1.8);
   backdrop-filter: blur(22px) saturate(1.8);
 }
+.topbar.has-month { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+.top-side { display: flex; align-items: center; min-width: 0; }
+.top-side.end { justify-content: flex-end; }
+.month-nav { display: inline-flex; align-items: center; }
+.month-nav .icon-btn { width: 36px; height: 36px; }
 .title { font-size: 19px; font-weight: 800; margin: 0 10px; letter-spacing: -0.01em; }
-.month-title { font-size: 18px; font-weight: 800; padding: 6px 4px; letter-spacing: -0.01em; }
+.month-title { font-size: 18px; font-weight: 800; padding: 6px 4px; letter-spacing: -0.01em; white-space: nowrap; }
 .icon-btn {
   width: 40px; height: 40px; display: grid; place-items: center;
   border-radius: 12px; color: var(--ink-2);
@@ -175,8 +180,8 @@ button:disabled { opacity: 0.3; cursor: default; }
 .icon-btn.sm { width: 34px; height: 34px; }
 .icon-btn.sm svg { width: 18px; height: 18px; }
 .pill {
-  height: 32px; padding: 0 12px; border-radius: 999px; margin-right: 4px;
-  font-size: 13px; font-weight: 700;
+  height: 30px; padding: 0 10px; border-radius: 999px; margin-left: 4px;
+  font-size: 12.5px; font-weight: 700; white-space: nowrap;
   background: var(--accent-soft); color: var(--accent-ink);
 }
 .search-in {
