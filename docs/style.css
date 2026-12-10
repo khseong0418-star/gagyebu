@@ -139,7 +139,7 @@ button {
   cursor: pointer; -webkit-user-select: none; user-select: none; touch-action: manipulation;
 }
 button:disabled { opacity: 0.3; cursor: default; }
-svg:not(.chart):not(.donut) { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+:where(svg:not(.chart):not(.donut)) { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .grow { flex: 1; min-width: 0; }
 .muted { color: var(--ink-2); font-weight: 400; }
 .inc-ink { color: var(--income-ink); }
@@ -200,7 +200,7 @@ svg:not(.chart):not(.donut) { width: 24px; height: 24px; fill: none; stroke: cur
 .sum-row { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; color: var(--ink-2); }
 .sum-row b { color: var(--ink); margin-left: 4px; font-variant-numeric: tabular-nums; }
 .sum-row b.inc-ink { color: var(--income-ink); }
-.bar { height: 8px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.bar { display: block; height: 8px; border-radius: 999px; background: var(--track); overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
 .bar i.over { background: var(--danger); }
 .link-btn { margin-top: 14px; font-size: 14px; font-weight: 700; color: var(--accent-ink); padding: 4px 0; }
@@ -236,12 +236,12 @@ svg:not(.chart):not(.donut) { width: 24px; height: 24px; fill: none; stroke: cur
 :root[data-theme="dark"] .card-in .tx-icon { background: var(--cat-d, var(--card-2)); }
 .tx-auto-dot {
   position: absolute; right: -3px; bottom: -3px;
-  width: 15px; height: 15px; border-radius: 50%;
+  width: 15px; height: 15px; border-radius: 50%; overflow: hidden;
   display: grid; place-items: center;
   background: var(--accent); color: var(--on-accent);
   box-shadow: 0 0 0 2px var(--card);
 }
-.tx-auto-dot svg { width: 9px; height: 9px; stroke-width: 2.4; }
+.tx-auto-dot svg { width: 9px; height: 9px; stroke-width: 2.5; }
 .card-in .tx-icon { background: var(--cat-l, var(--card)); }
 .card-in .tx-auto-dot { box-shadow: 0 0 0 2px var(--card-2); }
 .card-in > .tx + .tx { border-top: 1px solid var(--line); }
