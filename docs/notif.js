@@ -35,7 +35,7 @@
   }
 
   /* ---------- 키워드 ---------- */
-  const IGNORE = /(\botp\b|one[- ]?time|verification code|인증\s?번호|비밀번호|결제\s?예정|청구\s?(금액|예정)|minimum payment|payment due|due date|reminder|declined|unsuccessful|failed|거절|실패|한도\s?초과|이벤트|혜택|쿠폰|coupon|promo|% off|\boffer\b)/i;
+  const IGNORE = /(\botp\b|one[- ]?time|verification code|인증\s?번호|비밀번호|결제\s?예정|청구\s?(금액|예정)|minimum payment|payment due|due date|reminder|declined|unsuccessful|failed|거절|실패|한도\s?초과|이벤트|혜택|쿠폰|coupon|promo|% off|\boffer\b|\bfor just\s+(?:S\$|US\$|SGD|USD|\$)\s?\d|extension is available)/i;
   // 명세서 안내 (단, "환불은 다음 명세서에 반영"처럼 환불을 알리는 문구는 기록)
   const STATEMENT = /statement/i;
   // 저축성 이체 (청약·적금·청년도약 등): 지출이 아니라 내 돈을 옮기는 것 ('저축은행' 카드 결제는 제외)
@@ -49,7 +49,13 @@
   const REFUND = /(refund|reversal|reversed|cancell?ed|cancellation|\bvoid(ed)?\b|환불|(?:승인|결제|구매|주문|거래|매출|출금|사용)[가이]?\s?취소|취소\s?(?:승인|완료|처리)|[\d,]+원\s+\S.*\s취소$)/i;
   // 취소 '수수료'는 환불이 아니라 지출
   const NOT_REFUND = /(cancell?ation fee|cancel fee|no[- ]show fee|취소\s?수수료|위약금)/i;
-  const EXPENSE = /(spent|paid|payment|purchase|transaction|\btxn\b|charged|debited|\bdebit\b|was used|used at|card ending|you sent|sent \S+ to|transferred|transfer of|paynow|승인|결제|사용|출금|이체|일시불|할부|체크카드|신용카드)/i;
+  const EXPENSE = /(spent|(?<!\ba\s)\bpaid\b(?!\s+(?:extension|option|plan|upgrade|tier|feature|version|membership|subscription|collection))|payment|purchase|transaction|\btxn\b|charged|debited|\bdebit\b|was used|used at|card ending|you sent|sent \S+ to|transferred|transfer of|paynow|승인|결제|사용|출금|이체|일시불|할부|체크카드|신용카드)/i;
+  // Grab 예약번호 (가승인·실결제·취소 알림이 같은 예약번호를 공유)
+  const BOOKING_ID = /\b(A-[A-Z0-9]{10,})\b/;
+  function findBookingId(text) {
+    const m = String(text || '').match(BOOKING_ID);
+    return m ? m[1] : '';
+  }
 
   /* ---------- 가맹점 ---------- */
   const STOP_EN = '(?=\\s+(?:on|using|with|via|if|for|ref|from|at|is|was|has|have|been|will)\\b|\\s+\\d{1,2}[\\/\\-.]\\d{1,2}|\\s*\\(|[.;,]\\s|[.;,]?\\s*$|\\s+-\\s|\\s*\\|)';
@@ -62,8 +68,8 @@
     new RegExp('\\b(?:paid|sent|transfer(?:red)?(?:\\s+of)?|payment(?:\\s+of)?)\\s+(?:\\S+\\s+){0,2}to\\s+([^\\n]+?)' + STOP_EN, 'gi'),
     new RegExp('\\bto\\s+([^\\n]+?)' + STOP_EN, 'gi'),
     new RegExp('\\bfrom\\s+([^\\n]+?)' + STOP_EN, 'gi'),
-    // 계좌 입출금 (KB스타뱅킹 등): 11/18 09:59 123456**789 카카오_택 체크카드출금 8,000 잔액…
-    new RegExp('\\d+\\*+\\d+\\s+(.+?)\\s+\\S*(?:출금|입금|이체)(?:\\s?취소)?\\s+[\\d,]+', 'g'),
+    // 계좌 입출금 (KB스타뱅킹 등): 11/18 09:59 123456**789 카카오_택 체크카드출금 8,000 잔액… / KB카드출금 카드출금( 28,000
+    new RegExp('\\d+\\*+\\d+\\s+(.+?)\\s+\\S*(?:출금|입금|이체)(?:\\s?취소)?\\(?\\s+[\\d,]+', 'g'),
     // 송금 (카카오뱅크 등): 출금 30,000원 입출금통장(1234) → 받는 사람 잔액…
     new RegExp('(?:통장|계좌)(?:\\(\\d+\\))?\\s*→\\s*(.+?)' + STOP_KO, 'g'),
     // 카드 앱 (KB Pay 등): 11/24 18:42 11,586원 행복온누리약국 사용 / … 취소
@@ -122,7 +128,7 @@
     const text = title && !body.includes(title) ? `${title} ${body}`.trim() : body || title;
     if (!text) return { ok: false, reason: '내용 없음' };
     if (IGNORE.test(text)) return { ok: false, reason: '결제 내역이 아닌 알림 (인증·안내·실패 등)' };
-    if (HOLD.test(text)) return { ok: false, reason: '결제 전 금액 보류(hold) 알림 — 실제 결제 알림으로 기록' };
+    if (HOLD.test(text)) return { ok: false, hold: true, amounts: findAmounts(text), reason: '결제 전 금액 보류(hold) 알림 — 실제 결제 알림으로 기록' };
     const amounts = findAmounts(text);
     if (!amounts.length) return { ok: false, reason: '금액을 찾지 못함' };
     const refund = REFUND.test(text) && !NOT_REFUND.test(text);
@@ -139,6 +145,7 @@
       currency: amounts[0].currency,
       amounts,
       merchant: findMerchant(body, title) || findMerchant(text, ''),
+      bookingId: findBookingId(text),
     };
   }
 
@@ -193,7 +200,7 @@
     return (etc || cats[cats.length - 1] || {}).id || '';
   }
 
-  const api = { parse, guessCategory, normKey, findAmounts, findMerchant };
+  const api = { parse, guessCategory, normKey, findAmounts, findMerchant, findBookingId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GagyebuNotif = api;
 })(typeof window !== 'undefined' ? window : globalThis);

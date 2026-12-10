@@ -120,7 +120,17 @@ const cases = [
   // 단순 입금은 환불 아님 (앱에서 기록 안 함)
   { app: '카카오뱅크', title: '입금', text: '[입금] 1,000,000원 홍길동 잔액 2,345,678원',
     want: { type: 'income', refund: false, amount: 1000000, currency: 'KRW' } },
+  // KB스타뱅킹 카드출금( 괄호 잘림 파싱
+  { app: 'KB Star Banking', title: '출금 28,000원', text: '홍*동님 12/03 18:47 123456**789      KB카드출금 카드출금(    28,000 잔액1,000,000',
+    want: { type: 'expense', amount: 28000, currency: 'KRW', merchant: 'KB카드출금' } },
+  // Grab 실결제 알림 (예약번호 추출)
+  { app: 'Grab', title: '', text: 'Your Visa 0281 has been charged SGD 28.50 for booking A-A66WHGGGX5KRAV.',
+    want: { type: 'expense', amount: 28.5, currency: 'SGD', bookingId: 'A-A66WHGGGX5KRAV' } },
+  // UOB Grab 가승인·취소 알림 (예약번호 추출)
+  { app: 'UOB TMRW', title: 'UOB - Transaction Alert', text: 'A transaction of SGD 28.50 was made with your UOB Card ending 1234 on 08/12/26 at Grab* A-A66WHGGGX5KRAV. If unauthorised, call 24/7 Fraud Hotline now',
+    want: { type: 'expense', amount: 28.5, currency: 'SGD', merchant: 'Grab A-A66WHGGGX5KRAV', bookingId: 'A-A66WHGGGX5KRAV', cat: 'transport' } },
   // ---- 기록하면 안 되는 알림 ----
+  { app: 'WhatsApp', title: 'SPX', text: 'Hi Kiho, your parcel is at SPX Locker. Need more time? A paid collection extension is available by up to 3 days for just $0.50 per day.', want: null },
   { app: 'OCBC', title: 'OCBC OTP', text: 'Your OTP for transaction of SGD 25.00 at SHOPEE is 123456. Do not share it with anyone.', want: null },
   { app: 'UOB', title: 'UOB', text: 'Your card transaction of SGD 30.00 at XYZ PTE LTD was declined.', want: null },
   { app: 'WhatsApp', title: 'Mum', text: 'Can you buy dinner? I will give you $20 later', want: null },
@@ -150,6 +160,7 @@ for (const c of cases) {
     if (p.amount !== w.amount) errs.push(`amount ${p.amount} ≠ ${w.amount}`);
     if ('currency' in w && p.currency !== w.currency) errs.push(`currency ${p.currency} ≠ ${w.currency}`);
     if ('merchant' in w && p.merchant !== w.merchant) errs.push(`merchant "${p.merchant}" ≠ "${w.merchant}"`);
+    if ('bookingId' in w && p.bookingId !== w.bookingId) errs.push(`bookingId "${p.bookingId}" ≠ "${w.bookingId}"`);
     if (w.alt && !p.amounts.some(a => a.currency === w.alt.currency && a.amount === w.alt.amount)) errs.push(`대체 금액 ${w.alt.currency} ${w.alt.amount} 없음`);
     if (w.cat) {
       // 환불은 원래 지출과 같은 카테고리로 추정

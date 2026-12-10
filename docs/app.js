@@ -1,6 +1,6 @@
 'use strict';
 /* 가계부 — 오프라인 PWA. 모든 데이터는 이 기기(localStorage)에만 저장됩니다. */
-const APP_VERSION = '1.6.4';
+const APP_VERSION = '1.6.5';
 /** 이 화면 코드가 필요로 하는 안드로이드 앱 본체 versionCode (바로 업데이트 묶음에 기록, tools/make-ota.js) */
 const MIN_NATIVE = 6;
 const STORE_KEY = 'gagyebu.v1';
@@ -470,7 +470,7 @@ function defaultState() {
   return {
     version: 1,
     settings: {
-      currency: 'SGD', theme: 'system', lastBackup: 0, autoNotif: true, tempDelete: true, notifBlock: [], kbPair: 1,
+      currency: 'SGD', theme: 'system', lastBackup: 0, autoNotif: true, tempDelete: true, notifBlock: [], notifBlockNames: {}, kbPair: 1,
       rates: {}, ratesBase: '', ratesAt: 0, ratesDate: '', ratesSrc: '', catSeed: CAT_SEED,
     },
     categories: { expense: mk(DEFAULT_CATS.expense), income: mk(DEFAULT_CATS.income) },
@@ -521,6 +521,13 @@ function migrate(d) {
     if (CUR[o.ocur]) return { ocur: o.ocur, oamt: num(o.oamt), orate: num(o.orate) || undefined };
     return { orig: `${str(o.ocur, 3)} ${num(o.oamt).toLocaleString('ko-KR')}` };
   };
+  const notifBlock = Array.isArray(ds.notifBlock) ? ds.notifBlock.map(p => str(p, 120)).filter(p => p && (ds.kbPair || p !== KB_PAY)) : [];
+  const notifBlockNames = {};
+  if (ds.notifBlockNames && typeof ds.notifBlockNames === 'object')
+    for (const [k, v] of Object.entries(ds.notifBlockNames)) if (notifBlock.includes(k) && v) notifBlockNames[k] = str(v, 40);
+  // 기존 인식 기록에서 차단한 앱 이름을 챙겨 둔 뒤, 차단 기록은 로그에서 정리
+  const rawNotifLog = Array.isArray(d.notifLog) ? d.notifLog : [];
+  for (const l of rawNotifLog) if (l && l.pkg && l.app && notifBlock.includes(l.pkg) && !notifBlockNames[l.pkg]) notifBlockNames[l.pkg] = str(l.app, 40);
   const out = {
     version: 1,
     settings: {
@@ -537,7 +544,8 @@ function migrate(d) {
       ratesSrc: str(ds.ratesSrc, 30),
       catSeed: CAT_SEED,
       // v1.5.1: KB Pay 알림을 우선으로 쓰게 되어, 예전에 막아 둔 KB Pay는 한 번 풀어 줌 (그 뒤 다시 막으면 유지)
-      notifBlock: Array.isArray(ds.notifBlock) ? ds.notifBlock.map(p => str(p, 120)).filter(p => p && (ds.kbPair || p !== KB_PAY)) : [],
+      notifBlock,
+      notifBlockNames,
       kbPair: 1,
     },
     inbox: (Array.isArray(d.inbox) ? d.inbox : [])
@@ -547,12 +555,12 @@ function migrate(d) {
         date: i.date, currency: str(i.currency, 4), amountOrig: num(i.amountOrig), app: str(i.app, 40),
         refund: i.refund ? 1 : undefined,
       })),
-    notifLog: (Array.isArray(d.notifLog) ? d.notifLog : []).slice(0, NOTIF_MAX).filter(l => l && typeof l === 'object')
+    notifLog: rawNotifLog.filter(l => l && typeof l === 'object' && l.status !== 'blocked').slice(0, NOTIF_MAX)
       .map(l => ({
         id: str(l.id || uid(), 40), time: num(l.time), app: str(l.app, 40), pkg: str(l.pkg, 120), text: str(l.text, 400),
         status: str(l.status, 10), note: str(l.note, 80), txId: l.txId ? str(l.txId, 40) : undefined,
         memo: l.memo ? str(l.memo, 60) : undefined, autoCat: l.autoCat ? str(l.autoCat, 40) : undefined, tkey: l.tkey ? str(l.tkey, 80) : undefined,
-        pair: l.pair ? str(l.pair, 40) : undefined,
+        pair: l.pair ? str(l.pair, 40) : undefined, hold: l.hold ? 1 : undefined,
         src: l.src && typeof l.src === 'object' ? { title: str(l.src.title, 200), text: str(l.src.text, 400) } : undefined,
       })),
     categories: { expense: seedCats(cats('expense'), num(ds.catSeed)), income: cats('income') },
@@ -1838,19 +1846,95 @@ const PREFER = [[KB_PAY, KB_STAR]];
 /** 결제 뒤 가맹점 이름을 다듬어 같은 결제를 한 번 더 알리는 지갑 앱 (Google Wallet, Samsung Wallet) */
 const WALLET_APPS = ['com.google.android.apps.walletnfcrel', 'com.samsung.android.spay'];
 const WALLET_REPEAT_MS = 3 * 60 * 60 * 1000;
-const nameTokens = s => String(s || '').toLowerCase().split(/[^a-z0-9가-힣]+/).filter(t => t.length >= 4);
-/** 같은 지갑 앱의 3시간 안 알림 중 금액이 같고 가맹점 이름이 다르지만 낱말이 겹치는 것이 있으면 같은 결제 */
+/** 가맹점 이름 비교에서 빼는 흔한 업종·법인 낱말 */
+const GENERIC_TOKENS = new Set([
+  'group', 'company', 'holdings', 'enterprise', 'services', 'solutions', 'trading', 'investment',
+  'global', 'online', 'center', 'centre', 'singapore', 'store', 'shop', 'mart', 'food', 'cafe',
+  'coffee', 'restaurant', 'hawker', 'kitchen', 'delicacies',
+]);
+const nameTokens = s => String(s || '').toLowerCase().split(/[^a-z0-9가-힣]+/).filter(t => t.length >= 4 && !GENERIC_TOKENS.has(t));
+/** 서로 다른 앱의 가맹점 이름이 같은 곳인지 (완전 일치 / 3자 이상 앞부분 일치 / 4자 이상 핵심 낱말 겹침) */
+function sameMerchant(a, b) {
+  const ka = NP.normKey(a), kb = NP.normKey(b);
+  if (!ka || !kb) return false;
+  if (ka === kb) return true;
+  if (ka.length >= 3 && kb.length >= 3 && (ka.startsWith(kb) || kb.startsWith(ka))) return true;
+  const ta = nameTokens(a), tb = nameTokens(b);
+  return ta.length > 0 && ta.some(t => tb.includes(t));
+}
+/** 지갑 앱의 3시간 안 재알림: 같은 지갑 앱이나 다른 은행·카드 앱에 같은 금액·비슷한 가맹점이 다른 표기로 이미 있으면 같은 결제 */
 function walletRepeat(pkg, hit, merchant, time, selfId) {
-  if (!WALLET_APPS.includes(pkg)) return false;
-  const mine = nameTokens(merchant);
-  if (!mine.length) return false;
+  if (!WALLET_APPS.includes(pkg) || !merchant) return false;
   return S.notifLog.some(l => {
-    if (l.id === selfId || l.pkg !== pkg || !(time > l.time && time - l.time < WALLET_REPEAT_MS)) return false;
+    if (l.id === selfId || !(time > l.time && time - l.time < WALLET_REPEAT_MS)) return false;
+    if (l.status !== 'saved' && l.status !== 'dup') return false;
     const q = NP.parse(logSource(l));
     if (!q.ok || q.refund || !q.merchant || q.merchant === merchant) return false;
     const sameAmt = q.amounts.some(a => Math.abs(a.amount - hit.amount) < 0.005 && (!a.currency || !hit.currency || a.currency === hit.currency));
-    return sameAmt && nameTokens(q.merchant).some(t => mine.includes(t));
+    return sameAmt && sameMerchant(q.merchant, merchant);
   });
+}
+/** Grab·TADA 결제 보류(on hold)와 은행 카드 가승인이 함께 오는 시간 창 (보통 0~1초) */
+const HOLD_PAIR_MS = 30 * 1000;
+/** 가승인 취소·예약번호 중복 확인 시간 창 */
+const HOLD_REV_MS = 24 * 60 * 60 * 1000;
+const resolveHoldCur = a => a.currency || (DOLLAR_BASES.includes(S.settings.currency) && String(a.raw || '').includes('$') ? S.settings.currency : null);
+const sameAmtInList = (amounts, hit) => Array.isArray(amounts) && amounts.some(a => {
+  const c = resolveHoldCur(a);
+  return Math.abs(a.amount - hit.amount) < 0.005 && (!c || !hit.currency || c === hit.currency);
+});
+/** 은행 결제 알림 직전·직후에 같은 금액의 결제 보류(hold) 알림(Grab·TADA 등)이 함께 왔는지 */
+function findCompanionHold(pkg, hit, fullText, time, selfId) {
+  const hay = NP.normKey(fullText);
+  if (!hay) return null;
+  return S.notifLog.find(l => {
+    if (l.id === selfId || !l.pkg || l.pkg === pkg || S.settings.notifBlock.includes(l.pkg)) return false;
+    if (Math.abs(l.time - time) > HOLD_PAIR_MS) return false;
+    const ak = NP.normKey(l.app);
+    if (ak.length < 3 || !hay.includes(ak)) return false;
+    const q = NP.parse(logSource(l));
+    return !!q.hold && sameAmtInList(q.amounts, hit);
+  }) || null;
+}
+/** 은행 가승인 알림이 0.1초 먼저 적힌 직후 Grab·TADA on hold 알림이 온 경우, 방금 적은 가승인 지출을 찾음 */
+function findCompanionBankHoldTx(holdPkg, holdApp, holdAmounts, time, selfId) {
+  if ((holdPkg && S.settings.notifBlock.includes(holdPkg)) || !Array.isArray(holdAmounts) || !holdAmounts.length) return null;
+  const ak = NP.normKey(holdApp);
+  if (ak.length < 3) return null;
+  for (const l of S.notifLog) {
+    if (l.id === selfId || l.status !== 'saved' || !l.txId || l.pkg === holdPkg) continue;
+    if (Math.abs(l.time - time) > HOLD_PAIR_MS) continue;
+    if (!NP.normKey(`${l.text || ''} ${l.memo || ''}`).includes(ak)) continue;
+    const tx = S.tx.find(t => t.id === l.txId && t.auto && !t.refund);
+    if (tx && sameAmtInList(holdAmounts, payOf(tx))) return { log: l, tx };
+  }
+  return null;
+}
+/** 배차 취소 등으로 온 가승인 취소(reversed) 알림: 24시간 안의 무시된 가승인(hold)과 짝지음 */
+function findHoldForReversal(hit, merchant, bookingId, time, selfId) {
+  const mKey = NP.normKey(merchant);
+  return S.notifLog.find(l => {
+    if (l.id === selfId || !l.hold || time < l.time - 60e3 || time - l.time > HOLD_REV_MS) return false;
+    const amtOk = (l.tkey && sameTkey(l.tkey, tkeyOf(0, hit.currency || S.settings.currency, hit.amount, '')))
+      || sameAmtInList((NP.parse(logSource(l)) || {}).amounts, hit);
+    if (!amtOk) return false;
+    if (bookingId && NP.findBookingId(l.text) === bookingId) return true;
+    if (merchant && l.memo && sameMerchant(l.memo, merchant)) return true;
+    return !!(mKey.length >= 4 && NP.normKey(l.text).includes(mKey));
+  }) || null;
+}
+/** 예약번호(Grab A-...)가 같은 결제가 다른 앱에서 24시간 안에 이미 기록됐는지 (on hold 누락 시 2차 방어) */
+function findBookingDup(pkg, bookingId, hit, time, selfId) {
+  if (!bookingId) return null;
+  return S.notifLog.find(l => {
+    if (l.id === selfId || l.status !== 'saved' || !l.txId || l.pkg === pkg) return false;
+    if (Math.abs(l.time - time) > HOLD_REV_MS) return false;
+    if (NP.findBookingId(l.text) !== bookingId) return false;
+    const tx = S.tx.find(t => t.id === l.txId && !t.refund);
+    if (!tx) return false;
+    const pay = payOf(tx);
+    return Math.abs(pay.amount - hit.amount) < 0.005 && (!pay.currency || !hit.currency || pay.currency === hit.currency);
+  }) || null;
 }
 /** 1 = a가 우선, -1 = b가 우선, 0 = 짝이 아님 */
 const pairRank = (a, b) => {
@@ -1906,7 +1990,13 @@ function analyzeNotif(n, { skipId, logId, paired } = {}) {
   if (!S.settings.autoNotif) return { status: 'off', note: '자동 기록이 꺼져 있음' };
   if (n.pkg && S.settings.notifBlock.includes(n.pkg)) return { status: 'blocked', note: '무시하도록 설정한 앱' };
   const p = NP.parse(n);
-  if (!p.ok) return { status: 'ignored', note: p.reason };
+  if (!p.ok) {
+    if (p.hold) {
+      const dropHold = findCompanionBankHoldTx(n.pkg, app, p.amounts, time, logId);
+      return { status: 'ignored', hold: 1, dropHold, note: p.reason };
+    }
+    return { status: 'ignored', note: p.reason };
+  }
   if (p.type !== 'expense' && !p.refund) return { status: 'ignored', note: '입금 알림 (지출만 기록)' };
   const refund = p.refund ? 1 : 0;
   const base = S.settings.currency;
@@ -1932,6 +2022,15 @@ function analyzeNotif(n, { skipId, logId, paired } = {}) {
   const key = NP.normKey(memo);
   const tkey = tkeyOf(refund, hit.currency || base, hit.amount, p.merchant);
   const near = t0 => Math.abs(t0 - time) < 10 * 60 * 1000;
+  // Grab·TADA 결제 보류(on hold)와 30초 안에 함께 온 은행 가승인 알림은 기록하지 않음 (실제 결제 알림으로 기록)
+  if (!refund) {
+    const holdMate = findCompanionHold(n.pkg, hit, `${n.title || ''} ${n.text || ''}`, time, logId);
+    if (holdMate) return { status: 'ignored', hold: 1, memo, tkey, note: `${holdMate.app} 결제 보류(hold)와 함께 온 가승인 — 실제 결제 알림으로 기록`.slice(0, 80) };
+  }
+  // 무시해 둔 가승인이 나중에 취소(reversed)된 경우 환불로 적지 않고 무시
+  if (refund && !origPay && findHoldForReversal(hit, p.merchant, p.bookingId, time, logId)) {
+    return { status: 'ignored', note: '결제 보류(가승인) 취소 알림 (기록하지 않음)' };
+  }
   // 같은 결제를 두 앱이 함께 알려 주면(KB Pay + KB스타뱅킹) 우선 앱 것으로 한 번만 기록
   const mate = paired ? null : findPairLog(n.pkg, tkey, time, logId);
   let replace = null;
@@ -1943,13 +2042,15 @@ function analyzeNotif(n, { skipId, logId, paired } = {}) {
     // 이 알림이 우선 앱이면 먼저 적힌 짝 기록을 이 알림 내용으로 바꿈
     replace = { txId: mateTx.id, logId: mate.id };
   }
-  // 지갑 앱이 결제 뒤 가맹점 이름만 다듬어 같은 결제를 다시 알리는 경우 (SMP*SHAN CHENG → Shan Cheng (Ipoh Delicacies))
-  if (!refund && !replace && walletRepeat(n.pkg, hit, p.merchant, time, logId))
-    return { status: 'dup', note: '지갑 앱이 가맹점 이름을 바꿔 다시 보낸 같은 결제' };
+  // on hold 알림을 놓쳐 은행 가승인이 먼저 적혔더라도, 같은 예약번호의 실결제가 오면 중복으로 처리
+  if (!refund && !replace && p.bookingId && findBookingDup(n.pkg, p.bookingId, hit, time, logId))
+    return { status: 'dup', note: '같은 예약번호의 결제가 이미 기록됨' };
   const srcApp = t => (S.notifLog.find(e => e.txId === t.id) || {}).pkg;
-  // 결제 직후 취소가 오는 경우가 있으므로 환불 여부까지 같아야 중복으로 봄 (짝 앱끼리는 위에서 따로 처리)
-  const twins = S.tx.filter(t => t.id !== skipId && t.auto && t.type === 'expense' && !!t.refund === !!refund && amount !== null && Math.abs(t.amount - amount) < 0.005 && NP.normKey(t.memo) === key && near(t.created || 0)
-    && !(replace && t.id === replace.txId) && !(n.pkg && pairRank(n.pkg, srcApp(t)) !== 0));
+  // 결제 직후 취소가 오는 경우가 있으므로 환불 여부까지 같아야 중복으로 봄 (짝 앱끼리는 위에서 따로 처리).
+  // 서로 다른 앱(은행↔지갑 등)은 지점 번호·표기 차이(McDonalds 930144 ↔ McDonald's)도 같은 가게로 봄
+  const twins = S.tx.filter(t => t.id !== skipId && t.auto && t.type === 'expense' && !!t.refund === !!refund && amount !== null && Math.abs(t.amount - amount) < 0.005 && near(t.created || 0)
+    && !(replace && t.id === replace.txId) && !(n.pkg && pairRank(n.pkg, srcApp(t)) !== 0)
+    && ((n.pkg && srcApp(t) === n.pkg) ? NP.normKey(t.memo) === key : sameMerchant(t.memo, memo)));
   // 같은 앱에서 내용(잔액·시각 등)이 다른 알림이 또 왔으면 따로 한 결제 (한 가게에서 나눠 결제 등).
   // 다른 앱(문자·카드 앱)에서 온 같은 결제나, 같은 앱의 똑같은 알림이 다시 온 것만 중복으로 봄
   const text0 = [n.title, n.text].filter(Boolean).join(' · ').slice(0, 400);
@@ -1963,10 +2064,13 @@ function analyzeNotif(n, { skipId, logId, paired } = {}) {
   const splitPay = twins.some(separate);
   const dup =
     twins.some(t => !separate(t)) ||
-    S.inbox.some(i => !!i.refund === !!refund && i.amountOrig === hit.amount && NP.normKey(i.memo) === key && near(i.time)) ||
+    S.inbox.some(i => !!i.refund === !!refund && i.amountOrig === hit.amount && sameMerchant(i.memo, memo) && near(i.time)) ||
     // 임시 거래로 지운 결제·취소의 중복 알림 (몇 분 안에 오는 문자·앱 알림 중복만; 같은 금액의 실제 요금은 보통 더 늦게 옴)
     S.notifLog.some(l => l.status === 'temp' && l.tkey === tkey && Math.abs(l.time - time) < 3 * 60 * 1000);
   if (dup) return { status: 'dup', note: '같은 결제가 이미 기록됨 (문자·앱 알림 중복 등)' };
+  // 지갑 앱이 결제 뒤 가맹점 이름만 다듬어 같은 결제를 다시 알리는 경우 (SMP*SHAN CHENG → Shan Cheng (Ipoh Delicacies))
+  if (!refund && !replace && walletRepeat(n.pkg, hit, p.merchant, time, logId))
+    return { status: 'dup', note: '지갑 앱이 가맹점 이름을 바꿔 다시 보낸 같은 결제' };
   // 결제 직후 전액 취소 = 임시 거래: 결제 기록을 지우고 취소도 남기지 않음
   if (isTempPair(origPay, time)) return { status: 'temp', note: `결제 직후 전액 취소된 임시 거래 (${origPay.memo} 결제 기록을 지움)`.slice(0, 80), origId: origPay.id, memo, tkey, hit, time };
   // 가맹점을 못 찾아 앱 이름으로 적은 기록끼리는 카테고리를 따라가지 않음 (은행 앱 알림이 모두 한 카테고리로 몰리지 않게)
@@ -1980,6 +2084,8 @@ function analyzeNotif(n, { skipId, logId, paired } = {}) {
 /** 분석 결과를 실제로 반영하고 인식 기록에 남깁니다. */
 function processNotif(n) {
   const a = analyzeNotif(n);
+  // 무시하도록 설정한 앱은 인식 기록을 채우지 않음
+  if (a.status === 'blocked') return { status: 'blocked' };
   const entry = {
     id: uid(), time: Number(n.time) || Date.now(), app: String(n.app || n.pkg || '').slice(0, 40), pkg: String(n.pkg || ''),
     text: [n.title, n.text].filter(Boolean).join(' · ').slice(0, 400),
@@ -2011,6 +2117,14 @@ function applyNotif(a, entry) {
   Object.assign(entry, { status: a.status, note: a.note });
   delete entry.txId;
   if (a.tkey) entry.tkey = a.tkey;
+  if (a.hold) entry.hold = 1;
+  if (a.status === 'ignored' && a.memo) entry.memo = a.memo;
+  if (a.dropHold) {
+    // 은행 가승인이 0.1초 먼저 적힌 직후 on hold 알림이 온 경우 → 방금 적은 가승인 지출을 지움
+    S.tx = S.tx.filter(t => t !== a.dropHold.tx);
+    Object.assign(a.dropHold.log, { status: 'ignored', hold: 1, note: `${entry.app} 결제 보류(hold)와 함께 온 가승인 — 기록 지움`.slice(0, 80) });
+    delete a.dropHold.log.txId;
+  }
   // 짝 앱 알림과 같은 결제로 묶음 (한 알림은 한 번만 짝지음)
   const mate = a.pairId ? S.notifLog.find(l => l.id === a.pairId) : a.replace ? S.notifLog.find(l => l.id === a.replace.logId) : null;
   if (mate) {
@@ -2209,15 +2323,33 @@ function notifDraft(l) {
   };
 }
 
+const KNOWN_APPS = {
+  'com.google.android.gm': 'Gmail',
+  'com.kakao.talk': 'KakaoTalk',
+  'com.whatsapp': 'WhatsApp',
+  'com.realbyteapps.moneymanagerfree': '편한가계부',
+};
+function blockedAppName(pkg) {
+  return (S.settings.notifBlockNames && S.settings.notifBlockNames[pkg])
+    || (S.notifLog.find(l => l.pkg === pkg && l.app) || {}).app
+    || KNOWN_APPS[pkg]
+    || pkg;
+}
 function openNotifLog() {
   openSheet({
     title: '알림 인식 기록',
     live: true,
     body: () => {
+      const blockBar = S.settings.notifBlock.length
+        ? `<div class="log-blocked"><span class="muted">무시 중인 앱 (누르면 해제)</span><div class="chips">${
+            S.settings.notifBlock.map(p => `<button class="chip sm" data-x="block" data-pkg="${esc(p)}">${esc(blockedAppName(p))} ✕</button>`).join('')
+          }</div></div>`
+        : '';
       if (!S.notifLog.length) {
-        return `<p class="empty-sm">아직 인식한 알림이 없어요.<br>${NATIVE ? '금액이 들어 있는 알림이 오면 여기에 표시돼요.' : '안드로이드 앱에서 동작해요.'}</p>`;
+        return blockBar + `<p class="empty-sm">아직 인식한 알림이 없어요.<br>${NATIVE ? '금액이 들어 있는 알림이 오면 여기에 표시돼요.' : '안드로이드 앱에서 동작해요.'}</p>`;
       }
-      return `<p class="hint">금액이 들어 있는 알림만 최근 ${NOTIF_MAX}건까지 보여요. 결제와 상관없는 앱은 ‘이 앱 무시’로 막을 수 있어요. 앱이 업데이트되어 인식 규칙이 바뀌면 ‘다시 인식’으로 예전 알림에도 적용할 수 있어요 (직접 고친 내역은 그대로 둬요).</p>` +
+      return `<p class="hint">금액이 들어 있는 알림만 최근 ${NOTIF_MAX}건까지 보여요. 결제와 상관없는 앱은 ‘이 앱 무시’로 막을 수 있고, 무시한 앱의 알림은 기록에 쌓이지 않아요. 앱이 업데이트되어 인식 규칙이 바뀌면 ‘다시 인식’으로 예전 알림에도 적용할 수 있어요 (직접 고친 내역은 그대로 둬요).</p>` +
+        blockBar +
         '<button class="btn block" data-x="redo">🔄 지금 규칙으로 다시 인식</button>' +
         S.notifLog.map(l => {
           const [label, cls] = NOTIF_STATUS[l.status] || [l.status, 'mute'];
@@ -2225,7 +2357,7 @@ function openNotifLog() {
           const linked = l.txId && S.tx.some(t => t.id === l.txId);
           return `<div class="log-item">
             <div class="log-head"><span class="badge ${cls}">${label}</span><b>${esc(l.app)}</b><span class="muted">${fmtTime(l.time)}</span>
-              ${l.pkg ? `<button class="chip sm" data-x="block" data-pkg="${esc(l.pkg)}">${blocked ? '무시 해제' : '이 앱 무시'}</button>` : ''}</div>
+              ${l.pkg ? `<button class="chip sm" data-x="block" data-pkg="${esc(l.pkg)}" data-app="${esc(l.app)}">${blocked ? '무시 해제' : '이 앱 무시'}</button>` : ''}</div>
             <div class="log-text">${esc(l.text)}</div>
             ${l.note ? `<div class="log-note">${linked ? `<button class="link-btn" data-act="edit" data-id="${esc(l.txId)}">${esc(l.note)} ›</button>` : esc(l.note)}</div>` : ''}
             ${linked ? '' : `<button class="chip sm log-rec" data-x="rec" data-id="${esc(l.id)}">＋ 내역으로 기록</button>`}
@@ -2241,8 +2373,15 @@ function openNotifLog() {
           const l = S.notifLog.find(x => x.id === b.dataset.id);
           if (l) openTxForm(null, notifDraft(l));
         } else if (b.dataset.x === 'block') {
-          const arr = S.settings.notifBlock, i = arr.indexOf(b.dataset.pkg);
-          if (i >= 0) arr.splice(i, 1); else arr.push(b.dataset.pkg);
+          const pkg = b.dataset.pkg, arr = S.settings.notifBlock, i = arr.indexOf(pkg);
+          S.settings.notifBlockNames = S.settings.notifBlockNames || {};
+          if (i >= 0) {
+            arr.splice(i, 1);
+            delete S.settings.notifBlockNames[pkg];
+          } else {
+            arr.push(pkg);
+            if (b.dataset.app) S.settings.notifBlockNames[pkg] = b.dataset.app;
+          }
           commit();
           toast(i >= 0 ? '이 앱 알림을 다시 인식해요' : '이 앱 알림은 앞으로 무시해요');
         } else if (b.dataset.x === 'clear') {
@@ -2552,16 +2691,22 @@ function maskText(s) {
     .replace(/\d+\*+\d+/g, '***')
     .replace(/\b\d{3,6}(?:-[\d*]{2,8}){1,3}\**/g, '***-***') // 1002-140-467*** 같은 계좌번호
     .replace(/(잔액|잔고|누적|avail(?:able)?\s*bal(?:ance)?|bal(?:ance)?)(\s*[:：]?\s*(?:S\$|SGD|KRW|US\$|USD|₩|\$)?\s*)[\d,]+(?:\.\d+)?/gi, '$1$2***')
-    .replace(/(ending(?:\s+(?:in|with))?|끝자리)\s*\d{3,4}/gi, '$1 ****')
+    .replace(/(ending(?:\s+(?:in|with))?|끝자리)\s*[A-Z0-9]{3,5}\b/gi, '$1 ****')
+    .replace(/\b(Visa|Mastercard|AMEX|JCB|UnionPay|Discover)\s+\d{4}\b/gi, '$1 ****')
     .replace(/(•{2,}|\*{2,})\d{3,4}/g, '$1****')
     .replace(/\(\d{4}\)/g, '(****)')
     .replace(/[가-힣A-Za-z]\*[가-힣A-Za-z]님/g, '○*○님')
     .replace(/[가-힣]{2,4}님/g, '○○님')
-    .replace(/\b(Hi|Hello|Dear|안녕하세요)\s+[^\s,!.]+/gi, '$1 ○○○') // 인사말 속 이름
+    .replace(/\b([Hh]i|[Hh]ello|[Dd]ear)\s+[^\s,!.]+(?:\s+[A-Z가-힣][A-Za-z가-힣-]*){0,2}/g, '$1 ○○○') // 인사말 속 이름 (성 포함)
+    .replace(/안녕하세요\s+[^\s,!.]+/g, '안녕하세요 ○○○')
+    .replace(/(\bto\s+)[^(\n]{2,40}?(\s+\(Mobile\s+ending\b)/gi, '$1○○○$2') // PayNow 개인 수취인 이름 (UEN 가맹점은 남김)
+    .replace(/((?:Passenger|Driver|Recipient|Customer)(?:'s)?\s+Name\s*[:：\n]\s*)[^\n]+/gi, '$1○○○')
     .replace(/[가-힣]{2,4}(\s*→)/g, '○○○$1') // 보낸 사람 → 받는 곳
     .replace(/(→\s*)(?![가-힣]*(?:통장|계좌))[가-힣]{2,4}/g, '$1○○○') // 송금 받는 사람 (통장 이름은 남김)
     .replace(/-[가-힣]{2,4}-/g, '-○○○-') // 114회-이름-청약
     .replace(/(\*\*\*\s+)\S+(\s+\S*입금)/g, '$1○○○$2') // 계좌 입금의 보낸 사람 (KB: *** 이름 전자금융입금)
+    .replace(/\b(using|PIN|passcode|code)\s*[:：]?\s*\d{4,8}\b/gi, '$1 ******')
+    .replace(/\b(Singapore\s+|S)\d{6}\b/g, '$1******')
     .replace(/\b01[016789][\s-]?\d{3,4}[\s-]?\d{4}\b/g, '010-****-****')
     .replace(/\b0\d{1,2}-\d{3,4}-\d{4}\b/g, '0**-****-****')
     .replace(/(\+65[\s-]?)?\b[3689]\d{3}[\s-]?\d{4}\b/g, '****-****')
