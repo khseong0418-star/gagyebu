@@ -24,11 +24,12 @@
   --danger: #d03b3b;
   --danger-ink: #c43535;
   --good-ink: #006300;
-  --glass-bg: rgba(242, 242, 239, 0.78);
-  --glass-line: rgba(0, 0, 0, 0.05);
-  --tab-glass: rgba(255, 255, 255, 0.84);
-  --tab-border: rgba(0, 0, 0, 0.06);
-  --tab-shadow: 0 8px 28px rgba(0, 0, 0, 0.10), 0 1px 3px rgba(0, 0, 0, 0.05);
+  --glass-bg: rgba(255, 255, 255, 0.62);
+  --glass-border: rgba(255, 255, 255, 0.78);
+  --glass-shadow: 0 6px 24px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --tab-glass: rgba(255, 255, 255, 0.64);
+  --tab-border: rgba(255, 255, 255, 0.8);
+  --tab-shadow: 0 10px 30px rgba(0, 0, 0, 0.11), 0 1px 3px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.92);
   --hm-1: #fbeeee;
   --hm-2: #f7d9d9;
   --hm-3: #f2bbbb;
@@ -67,11 +68,12 @@
     --danger: #e66767;
     --danger-ink: #f08a8a;
     --good-ink: #2fbf2f;
-    --glass-bg: rgba(13, 13, 13, 0.78);
-    --glass-line: rgba(255, 255, 255, 0.06);
-    --tab-glass: rgba(30, 30, 29, 0.84);
-    --tab-border: rgba(255, 255, 255, 0.09);
-    --tab-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    --glass-bg: rgba(32, 32, 31, 0.62);
+    --glass-border: rgba(255, 255, 255, 0.13);
+    --glass-shadow: 0 8px 26px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    --tab-glass: rgba(34, 34, 33, 0.64);
+    --tab-border: rgba(255, 255, 255, 0.14);
+    --tab-shadow: 0 12px 32px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.14);
     --hm-1: rgba(230, 103, 103, 0.10);
     --hm-2: rgba(230, 103, 103, 0.21);
     --hm-3: rgba(230, 103, 103, 0.35);
@@ -107,11 +109,12 @@
   --danger: #e66767;
   --danger-ink: #f08a8a;
   --good-ink: #2fbf2f;
-  --glass-bg: rgba(13, 13, 13, 0.78);
-  --glass-line: rgba(255, 255, 255, 0.06);
-  --tab-glass: rgba(30, 30, 29, 0.84);
-  --tab-border: rgba(255, 255, 255, 0.09);
-  --tab-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --glass-bg: rgba(32, 32, 31, 0.62);
+  --glass-border: rgba(255, 255, 255, 0.13);
+  --glass-shadow: 0 8px 26px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --tab-glass: rgba(34, 34, 33, 0.64);
+  --tab-border: rgba(255, 255, 255, 0.14);
+  --tab-shadow: 0 12px 32px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.14);
   --hm-1: rgba(230, 103, 103, 0.10);
   --hm-2: rgba(230, 103, 103, 0.21);
   --hm-3: rgba(230, 103, 103, 0.35);
@@ -147,36 +150,38 @@ button:disabled { opacity: 0.3; cursor: default; }
 .danger-ink { color: var(--danger-ink); }
 .num { font-variant-numeric: tabular-nums; }
 
-.app { max-width: 520px; margin: 0 auto; min-height: 100dvh; }
+.app { max-width: 520px; margin: 0 auto; min-height: 100dvh; padding-top: calc(env(safe-area-inset-top) + 10px); }
 
-/* ===== 상단바 ===== */
+/* ===== 플로팅 글래스 상단바 ===== */
 .topbar {
-  position: sticky; top: 0; z-index: 10;
+  position: sticky; top: calc(env(safe-area-inset-top) + 10px); z-index: 10;
   display: flex; align-items: center; gap: 2px;
-  min-height: 56px;
-  padding: calc(env(safe-area-inset-top) + 6px) 10px 6px;
+  min-height: 50px; margin: 0 14px 4px; padding: 4px 8px;
+  border-radius: 999px;
   background: var(--glass-bg);
-  border-bottom: 1px solid var(--glass-line);
-  -webkit-backdrop-filter: blur(16px) saturate(1.4);
-  backdrop-filter: blur(16px) saturate(1.4);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(22px) saturate(1.8);
+  backdrop-filter: blur(22px) saturate(1.8);
 }
-.title { font-size: 22px; font-weight: 800; margin: 0 6px; letter-spacing: -0.01em; }
-.month-title { font-size: 19px; font-weight: 800; padding: 6px 4px; letter-spacing: -0.01em; }
+.title { font-size: 19px; font-weight: 800; margin: 0 10px; letter-spacing: -0.01em; }
+.month-title { font-size: 18px; font-weight: 800; padding: 6px 4px; letter-spacing: -0.01em; }
 .icon-btn {
   width: 40px; height: 40px; display: grid; place-items: center;
   border-radius: 12px; color: var(--ink-2);
 }
+.topbar .icon-btn { border-radius: 999px; }
 .icon-btn:active { background: var(--press); }
 .icon-btn.sm { width: 34px; height: 34px; }
 .icon-btn.sm svg { width: 18px; height: 18px; }
 .pill {
-  height: 32px; padding: 0 12px; border-radius: 999px; margin-right: 2px;
+  height: 32px; padding: 0 12px; border-radius: 999px; margin-right: 4px;
   font-size: 13px; font-weight: 700;
   background: var(--accent-soft); color: var(--accent-ink);
 }
 .search-in {
-  flex: 1; min-width: 0; height: 42px; border: 0; border-radius: 12px; outline: none;
-  padding: 0 14px; background: var(--card); color: var(--ink); font: inherit; font-size: 16px;
+  flex: 1; min-width: 0; height: 40px; border: 0; border-radius: 999px; outline: none;
+  padding: 0 10px; background: transparent; color: var(--ink); font: inherit; font-size: 16px;
 }
 
 /* ===== 본문 ===== */
@@ -416,8 +421,8 @@ button.row:active { background: var(--press); }
   background: var(--tab-glass);
   border: 1px solid var(--tab-border);
   box-shadow: var(--tab-shadow);
-  -webkit-backdrop-filter: blur(20px) saturate(1.6);
-  backdrop-filter: blur(20px) saturate(1.6);
+  -webkit-backdrop-filter: blur(22px) saturate(1.8);
+  backdrop-filter: blur(22px) saturate(1.8);
 }
 .tabbar button {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
