@@ -1,6 +1,6 @@
 'use strict';
 /* 가계부 — 오프라인 PWA. 모든 데이터는 이 기기(localStorage)에만 저장됩니다. */
-const APP_VERSION = '1.6.9';
+const APP_VERSION = '1.7.0';
 /** 이 화면 코드가 필요로 하는 안드로이드 앱 본체 versionCode (바로 업데이트 묶음에 기록, tools/make-ota.js) */
 const MIN_NATIVE = 6;
 const STORE_KEY = 'gagyebu.v1';
@@ -278,6 +278,16 @@ function fmtCur(n, code, { plus = false } = {}) {
 }
 /** 기본 통화로 표시 */
 const money = (n, opts) => fmtCur(n, S.settings.currency, opts);
+/** 통화 기호를 살짝 작고 가볍게 표시하는 HTML 금액 */
+function moneyHtml(n, { plus = false } = {}) {
+  const c = cur(), sym = c.sym.trim();
+  const sign = n < 0 ? '-' : plus && n > 0 ? '+' : '';
+  const num = fmtNum(n, c.dec);
+  return c.suffix
+    ? `${sign}${num}<span class="cur-u suf">${esc(sym)}</span>`
+    : `${sign}<span class="cur-u pre">${esc(sym)}</span>${num}`;
+}
+const netMoneyHtml = n => (n < -0.005 ? `+${moneyHtml(-n)}` : moneyHtml(Math.max(0, n)));
 const trim1 = v => String(Math.round(v * 10) / 10);
 function compact(n) {
   const c = cur(), a = Math.abs(n);
@@ -737,9 +747,11 @@ function renderTop() {
   const t = $('#topbar');
   if (UI.tab === 'settings') {
     t.classList.remove('has-month');
+    t.classList.add('center');
     t.innerHTML = '<h1 class="title">설정</h1>';
     return;
   }
+  t.classList.remove('center');
   if (UI.tab === 'home' && UI.searchOpen) {
     t.classList.remove('has-month');
     if (!$('#q')) {
@@ -789,9 +801,18 @@ function viewHome() {
 function summaryCard(s, list) {
   const count = list.length;
   const avg = dailyAvg(UI.month, s.exp);
+  const prevExp = sums(txOfMonth(addMonths(UI.month, -1))).exp;
+  let deltaBadge = '';
+  if (prevExp > 0) {
+    const d = (s.exp - prevExp) / prevExp;
+    if (Math.abs(d) >= 0.005) {
+      const up = d > 0;
+      deltaBadge = `<span class="sum-delta ${up ? 'up' : 'dn'}">${up ? '▲' : '▼'} ${Math.round(Math.abs(d) * 100)}%</span>`;
+    }
+  }
   return `<section class="card summary">
-    <div class="sum-label">${Number(UI.month.slice(5))}월 지출</div>
-    <div class="sum-big">${money(s.exp)}</div>
+    <div class="sum-top"><div class="sum-label">${Number(UI.month.slice(5))}월 지출</div>${deltaBadge}</div>
+    <div class="sum-big">${moneyHtml(s.exp)}</div>
     <div class="sum-row"><span>${count}건</span>${avg > 0 ? `<span>하루 평균<b>${money(avg)}</b></span>` : ''}</div>
     ${s.excl ? `<div class="sum-excl">합계에서 뺀 내역 ${list.filter(t => !counted(t)).length}건 ${netMoney(s.excl)}</div>` : ''}
   </section>`;
@@ -835,7 +856,7 @@ function txRow(t) {
   return `<button class="tx" data-act="edit" data-id="${esc(t.id)}">
     <span class="tx-icon" style="${catStyle(c.id)}">${esc(c.icon)}${t.auto ? `<span class="tx-auto-dot" aria-label="자동 기록">${ICON.bell}</span>` : ''}</span>
     <span class="tx-main"><span class="tx-title">${esc(t.memo || c.name)}</span>${sub || pills ? `<span class="tx-sub-row">${sub ? `<span class="tx-sub">${esc(sub)}</span>` : ''}${pills}</span>` : ''}${t.detail ? `<span class="tx-detail">${detailHtml(t.detail)}</span>` : ''}</span>
-    <span class="tx-amt-col">${t.refund ? `<span class="tx-amt inc-ink${t.excl ? ' excl' : ''}">+${money(t.amount)}</span>` : `<span class="tx-amt${t.excl ? ' excl' : ''}">${money(t.amount)}</span>`}${orig ? `<span class="tx-orig">${esc(orig)}</span>` : ''}</span>
+    <span class="tx-amt-col">${t.refund ? `<span class="tx-amt inc-ink${t.excl ? ' excl' : ''}">+${moneyHtml(t.amount)}</span>` : `<span class="tx-amt${t.excl ? ' excl' : ''}">${moneyHtml(t.amount)}</span>`}${orig ? `<span class="tx-orig">${esc(orig)}</span>` : ''}</span>
   </button>`;
 }
 
@@ -939,7 +960,7 @@ function trendChart(months, vals) {
     const x = cx - bw / 2;
     const h = v > 0 ? Math.max(2, (v / max) * ch) : 0;
     if (h) {
-      const r = Math.min(4, h, bw / 2);
+      const r = Math.min(7, h, bw / 2);
       const y = base - h;
       g += `<path class="mk ${sel ? '' : 'dim'}" d="M${x},${base}V${y + r}Q${x},${y} ${x + r},${y}H${x + bw - r}Q${x + bw},${y} ${x + bw},${y + r}V${base}Z"/>`;
     }
@@ -1016,17 +1037,17 @@ function viewStats() {
     return `<button class="cat-row" data-act="catdetail" data-id="${esc(id)}" style="${catStyle(id)}">
       <span class="tx-icon" style="${catStyle(id)}">${esc(c.icon)}</span>
       <span class="cat-main">
-        <span class="cat-line"><span class="nm">${esc(c.name)}</span><span class="pct">${v >= 0.005 ? `${pct}%` : v > -0.005 ? '전액 취소' : '환불'}</span><b>${netMoney(v)}</b></span>
+        <span class="cat-line"><span class="nm">${esc(c.name)}</span><span class="pct">${v >= 0.005 ? `${pct}%` : v > -0.005 ? '전액 취소' : '환불'}</span><b>${netMoneyHtml(v)}</b></span>
         <span class="bar thin"><i style="width:${(Math.max(0, v / maxV) * 100).toFixed(1)}%"></i></span>
       </span></button>`;
   }).join('') + (exclList.length ? `<button class="cat-row excl" data-act="excldetail">
       <span class="tx-icon">➖</span>
-      <span class="cat-main"><span class="cat-line"><span class="nm">합계에서 뺀 내역</span><span class="pct">${exclList.length}건</span><b>${netMoney(sums(exclList).excl)}</b></span></span></button>` : '');
+      <span class="cat-main"><span class="cat-line"><span class="nm">합계에서 뺀 내역</span><span class="pct">${exclList.length}건</span><b>${netMoneyHtml(sums(exclList).excl)}</b></span></span></button>` : '');
 
   return `<div class="stats" data-type="${type}">
     <section class="card stat-head">
       <div class="sum-label">${Number(UI.month.slice(5))}월 지출</div>
-      <div class="sum-big">${money(curV)}</div>
+      <div class="sum-big">${moneyHtml(curV)}</div>
       <div class="stat-meta">${delta}${avg ? `<span>· 이전 ${prevVals.length}개월 평균 ${money(avg)}</span>` : ''}</div>
       ${trendChart(months, vals)}
     </section>
@@ -1041,8 +1062,8 @@ function viewStats() {
 /* ---------- 설정 ---------- */
 let deferredInstall = null;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches;
-function setRow(act, icon, label, value = '') {
-  return `<button class="row" data-act="${act}"><span class="row-icon">${icon}</span><span class="grow">${label}</span>
+function setRow(act, icon, label, value = '', tint = '') {
+  return `<button class="row" data-act="${act}"><span class="row-icon"${tint ? ` style="${catStyle(tint)}"` : ''}>${icon}</span><span class="grow">${label}</span>
     <span class="row-val">${esc(value)}</span>${ICON.chev}</button>`;
 }
 function fmtDateTime(ts) {
@@ -1059,49 +1080,49 @@ function viewSettings() {
     // 권한은 있어도 폰이 메모리 부족 등으로 알림 연결을 끊는 경우가 있음 (앱 본체 v1.5 이상에서 확인 가능)
     const live = perm ? nativeCall('listenerConnected', null) : null;
     notif = `<section><h3 class="sec-title">결제 알림 자동 기록</h3><div class="card list">
-      <div class="row"><span class="row-icon">🔔</span><span class="grow">알림으로 자동 기록</span>
+      <div class="row"><span class="row-icon" style="${catStyle('housing')}">🔔</span><span class="grow">알림으로 자동 기록</span>
         <button class="switch ${S.settings.autoNotif ? 'on' : ''}" data-act="autoNotif" role="switch" aria-checked="${S.settings.autoNotif}" aria-label="알림으로 자동 기록"><i></i></button></div>
-      <div class="row"><span class="row-icon">🧹</span><span class="grow">임시 거래 지우기<br><small class="muted">결제 후 1시간 안에 전액 취소되면 둘 다 기록하지 않음</small></span>
+      <div class="row"><span class="row-icon" style="${catStyle('cafe')}">🧹</span><span class="grow">임시 거래 지우기<br><small class="muted">결제 후 1시간 안에 전액 취소되면 둘 다 기록하지 않음</small></span>
         <button class="switch ${S.settings.tempDelete ? 'on' : ''}" data-act="tempDelete" role="switch" aria-checked="${S.settings.tempDelete}" aria-label="임시 거래 지우기"><i></i></button></div>
-      ${!perm ? setRow('notifPerm', '⚠️', '<b>알림 접근 권한 허용하기</b>', '필요')
-        : live === false ? setRow('notifFix', '⚠️', '<b>알림 연결이 끊겼어요</b>', '다시 연결')
-        : setRow('notifPerm', '✅', '알림 접근 권한', live ? '허용됨 · 연결됨' : '허용됨')}
-      ${setRow('inbox', '📥', '확인 필요한 알림', `${S.inbox.length}건`)}
-      ${setRow('notifLog', '📜', '인식 기록', `${S.notifLog.length}건`)}
-      ${setRow('notifTest', '🧪', '알림 문구 테스트')}
-      ${hasOta() ? setRow('appUpdate', '⬆️', '앱 업데이트', otaLabel()) : setRow('appUpdate', '⬆️', '앱 업데이트 방법', `v${APP_VERSION}`)}
+      ${!perm ? setRow('notifPerm', '⚠️', '<b>알림 접근 권한 허용하기</b>', '필요', 'gift')
+        : live === false ? setRow('notifFix', '⚠️', '<b>알림 연결이 끊겼어요</b>', '다시 연결', 'gift')
+        : setRow('notifPerm', '✅', '알림 접근 권한', live ? '허용됨 · 연결됨' : '허용됨', 'health')}
+      ${setRow('inbox', '📥', '확인 필요한 알림', `${S.inbox.length}건`, 'food')}
+      ${setRow('notifLog', '📜', '인식 기록', `${S.notifLog.length}건`, 'living')}
+      ${setRow('notifTest', '🧪', '알림 문구 테스트', '', 'beauty')}
+      ${hasOta() ? setRow('appUpdate', '⬆️', '앱 업데이트', otaLabel(), 'edu') : setRow('appUpdate', '⬆️', '앱 업데이트 방법', `v${APP_VERSION}`, 'edu')}
     </div><p class="hint">은행·카드·결제 앱의 알림과 문자에서 금액·가맹점을 읽어 자동으로 기록해요. 카테고리는 같은 가맹점의 이전 기록을 따라가요. 알림 내용은 이 폰 밖으로 나가지 않아요.</p></section>`;
   } else {
     notif = `<section><h3 class="sec-title">결제 알림 자동 기록</h3><div class="card list">
-      ${setRow('appUpdate', '📲', '안드로이드 앱 설치 방법')}
-      ${setRow('notifTest', '🧪', '알림 문구 테스트')}
+      ${setRow('appUpdate', '📲', '안드로이드 앱 설치 방법', '', 'edu')}
+      ${setRow('notifTest', '🧪', '알림 문구 테스트', '', 'beauty')}
     </div><p class="hint">웹앱은 다른 앱의 알림을 읽을 수 없어서 이 기능은 안드로이드 앱에서만 동작해요. 싱가포르에서는 PC에 USB로 연결해 설치해야 해요. 설치한 뒤 여기서 <b>백업 파일 저장</b> → 앱에서 <b>백업에서 복원</b>으로 기록을 옮기세요.</p></section>`;
   }
   if (!isStandalone() && !NATIVE) {
     install = deferredInstall
-      ? `<section><h3 class="sec-title">앱 설치</h3><div class="card list">${setRow('install', '📲', '홈 화면에 앱 설치')}</div></section>`
+      ? `<section><h3 class="sec-title">앱 설치</h3><div class="card list">${setRow('install', '📲', '홈 화면에 앱 설치', '', 'edu')}</div></section>`
       : `<section><h3 class="sec-title">앱 설치</h3><p class="hint">Chrome 메뉴(⋮) → <b>홈 화면에 추가</b> 또는 <b>앱 설치</b>를 누르면 일반 앱처럼 전체 화면·오프라인으로 사용할 수 있어요.</p></section>`;
   }
   return `
   <section><h3 class="sec-title">기본 설정</h3><div class="card list">
-    ${setRow('currency', '💰', '기본 통화', `${S.settings.currency} (${c.sym.trim()})`)}
-    ${setRow('rates', '💱', '환율', S.settings.ratesBase === S.settings.currency && S.settings.ratesAt ? `자동 · ${fmtTime(S.settings.ratesAt)}` : '받는 중')}
-    <div class="row"><span class="row-icon">🌓</span><span class="grow">화면 테마</span>
+    ${setRow('currency', '💰', '기본 통화', `${S.settings.currency} (${c.sym.trim()})`, 'food')}
+    ${setRow('rates', '💱', '환율', S.settings.ratesBase === S.settings.currency && S.settings.ratesAt ? `자동 · ${fmtTime(S.settings.ratesAt)}` : '받는 중', 'transport')}
+    <div class="row"><span class="row-icon" style="${catStyle('housing')}">🌓</span><span class="grow">화면 테마</span>
       <div class="seg sm">${themes.map(([v, l]) => `<button data-act="theme" data-v="${v}" class="${S.settings.theme === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
   </div></section>
   <section><h3 class="sec-title">항목 관리</h3><div class="card list">
-    ${setRow('cats', '🗂️', '카테고리', `${S.categories.expense.length}개`)}
-    ${setRow('methods', '💳', '결제수단', `${S.methods.length}개`)}
-    ${setRow('tags', '🏷️', '태그', `${S.tags.length}개`)}
-    ${setRow('recurring', '🔁', '매월 반복 내역', `${S.recurring.length}개`)}
+    ${setRow('cats', '🗂️', '카테고리', `${S.categories.expense.length}개`, 'cafe')}
+    ${setRow('methods', '💳', '결제수단', `${S.methods.length}개`, 'edu')}
+    ${setRow('tags', '🏷️', '태그', `${S.tags.length}개`, 'shopping')}
+    ${setRow('recurring', '🔁', '매월 반복 내역', `${S.recurring.length}개`, 'living')}
   </div></section>
   ${notif}
   <section><h3 class="sec-title">데이터 백업</h3><div class="card list">
-    ${setRow('backupShare', '📤', '백업 보내기', '드라이브·메일 등')}
-    ${setRow('backupSave', '💾', '백업 파일 저장', '다운로드')}
-    ${setRow('restore', '📥', '백업에서 복원')}
-    ${setRow('csv', '📊', 'CSV 내보내기', '엑셀용')}
-    ${setRow('diag', '🩺', '분석용 로그 보내기', '앱 개선용')}
+    ${setRow('backupShare', '📤', '백업 보내기', '드라이브·메일 등', 'transport')}
+    ${setRow('backupSave', '💾', '백업 파일 저장', '다운로드', 'edu')}
+    ${setRow('restore', '📥', '백업에서 복원', '', 'cafe')}
+    ${setRow('csv', '📊', 'CSV 내보내기', '엑셀용', 'health')}
+    ${setRow('diag', '🩺', '분석용 로그 보내기', '앱 개선용', 'beauty')}
   </div>
   <p class="hint">모든 데이터는 이 휴대폰 안에만 저장돼요. 앱을 지우거나 Chrome 사이트 데이터를 삭제하면 함께 지워지니 가끔 백업해 두세요.<br>마지막 백업: ${S.settings.lastBackup ? fmtDateTime(S.settings.lastBackup) : '없음'}</p></section>
   ${install}
@@ -1336,15 +1357,17 @@ function openTxForm(tx, preset = {}) {
     <div class="cat-grid" id="f-cats"></div>
     <div id="f-mwrap"><div class="f-label">결제수단</div><div class="chips" id="f-methods"></div></div>
     ${preset.note ? `<p class="note">${preset.note}</p>` : ''}
-    <label class="check"><input type="checkbox" id="f-refund" ${(editing ? tx.refund : preset.refund) ? 'checked' : ''}>
-      <span><b>환불·결제취소</b><small>돌려받은 금액이에요. 이번 달 지출 합계에서 빠져요.</small></span></label>
-    <label class="check"><input type="checkbox" id="f-excl" ${(editing ? tx.excl : preset.excl) ? 'checked' : ''}>
-      <span><b>지출 합계에서 빼기</b><small>목록에는 보이지만 월 지출·하루 평균·달력·통계에는 넣지 않아요 (회비, 나중에 돌려받을 돈, 내 계좌끼리 이체 등)</small></span></label>
+    <div class="f-label">추가 옵션</div>
+    <div class="chips opt-chips">
+      <label class="opt-chip"><input type="checkbox" id="f-refund" ${(editing ? tx.refund : preset.refund) ? 'checked' : ''}><span>↩ 환불·취소</span></label>
+      <label class="opt-chip"><input type="checkbox" id="f-excl" ${(editing ? tx.excl : preset.excl) ? 'checked' : ''}><span>합계 제외</span></label>
+      ${editing ? '' : `<label class="opt-chip"><input type="checkbox" id="f-rec" ${preset.rec ? 'checked' : ''}><span>🔁 매월 반복</span></label>`}
+    </div>
+    <p class="opt-hint" id="f-opt-hint" hidden></p>
     ${editing
       ? (tx.rid ? '<p class="note">🔁 매월 반복으로 자동 기록된 내역이에요. 여기서 고치면 이 내역만 바뀝니다.</p>' : '') +
         (tx.auto ? `<p class="note">🔔 결제 알림에서 자동 기록된 내역이에요${origLabel(tx) ? ` (원래 금액 ${esc(origLabel(tx))})` : ''}. 카테고리를 바꾸면 다음부터 같은 가맹점은 그 카테고리로 기록돼요.</p>` : '')
-      : `<label class="check"><input type="checkbox" id="f-rec" ${preset.rec ? 'checked' : ''}>
-          <span><b>매월 반복</b><small>매달 같은 날짜에 자동으로 기록돼요 (월세·통신비·구독료 등)</small></span></label>`}`;
+      : ''}`;
 
   let onRates = null;
   openSheet({
@@ -1388,8 +1411,20 @@ function openTxForm(tx, preset = {}) {
       window.addEventListener('gagyebu:rates', onRates);
       $('#f-amt-box', w).addEventListener('click', e => { if (!e.target.closest('select, input')) amt.focus(); });
       cats.innerHTML = S.categories.expense
-        .map(c => `<button class="cat-btn ${c.id === f.cat ? 'on' : ''}" data-c="${esc(c.id)}"><span>${esc(c.icon)}</span><small>${esc(c.name)}</small></button>`)
+        .map(c => `<button type="button" class="cat-btn ${c.id === f.cat ? 'on' : ''}" data-c="${esc(c.id)}" style="${catStyle(c.id)}"><span>${esc(c.icon)}</span><small>${esc(c.name)}</small></button>`)
         .join('');
+      const optHint = $('#f-opt-hint', w);
+      const updOptHint = () => {
+        const msgs = [];
+        if ($('#f-refund', w).checked) msgs.push('환불·취소: 이번 달 지출 합계에서 차감돼요');
+        if ($('#f-excl', w).checked) msgs.push('합계 제외: 월 지출·하루 평균·달력·통계에서 빠져요');
+        const r = $('#f-rec', w);
+        if (r && r.checked) msgs.push('매월 반복: 매달 같은 날짜에 자동으로 기록돼요');
+        optHint.hidden = !msgs.length;
+        optHint.innerHTML = msgs.join('<br>');
+      };
+      updOptHint();
+      $$('.opt-chip input', w).forEach(cb => cb.addEventListener('change', updOptHint));
       $('#f-mwrap', w).hidden = !S.methods.length;
       const drawMethods = () => {
         methods.innerHTML = S.methods.map(m => `<button class="chip ${m === f.method ? 'on' : ''}" data-m="${esc(m)}">${esc(m)}</button>`).join('');
