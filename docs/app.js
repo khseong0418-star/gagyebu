@@ -1,6 +1,6 @@
 'use strict';
 /* 가계부 — 오프라인 PWA. 모든 데이터는 이 기기(localStorage)에만 저장됩니다. */
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.7.1';
 /** 이 화면 코드가 필요로 하는 안드로이드 앱 본체 versionCode (바로 업데이트 묶음에 기록, tools/make-ota.js) */
 const MIN_NATIVE = 6;
 const STORE_KEY = 'gagyebu.v1';
@@ -801,17 +801,8 @@ function viewHome() {
 function summaryCard(s, list) {
   const count = list.length;
   const avg = dailyAvg(UI.month, s.exp);
-  const prevExp = sums(txOfMonth(addMonths(UI.month, -1))).exp;
-  let deltaBadge = '';
-  if (prevExp > 0) {
-    const d = (s.exp - prevExp) / prevExp;
-    if (Math.abs(d) >= 0.005) {
-      const up = d > 0;
-      deltaBadge = `<span class="sum-delta ${up ? 'up' : 'dn'}">${up ? '▲' : '▼'} ${Math.round(Math.abs(d) * 100)}%</span>`;
-    }
-  }
   return `<section class="card summary">
-    <div class="sum-top"><div class="sum-label">${Number(UI.month.slice(5))}월 지출</div>${deltaBadge}</div>
+    <div class="sum-label">${Number(UI.month.slice(5))}월 지출</div>
     <div class="sum-big">${moneyHtml(s.exp)}</div>
     <div class="sum-row"><span>${count}건</span>${avg > 0 ? `<span>하루 평균<b>${money(avg)}</b></span>` : ''}</div>
     ${s.excl ? `<div class="sum-excl">합계에서 뺀 내역 ${list.filter(t => !counted(t)).length}건 ${netMoney(s.excl)}</div>` : ''}

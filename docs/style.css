@@ -24,8 +24,6 @@
   --danger: #d03b3b;
   --danger-ink: #c43535;
   --good-ink: #006300;
-  --good-soft: #e3f5e8;
-  --bad-soft: #fdeaea;
   --glass-bg: rgba(255, 255, 255, 0.62);
   --glass-border: rgba(255, 255, 255, 0.78);
   --glass-shadow: 0 6px 24px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.9);
@@ -70,8 +68,6 @@
     --danger: #e66767;
     --danger-ink: #f08a8a;
     --good-ink: #2fbf2f;
-    --good-soft: rgba(47, 191, 47, 0.18);
-    --bad-soft: rgba(230, 103, 103, 0.20);
     --glass-bg: rgba(32, 32, 31, 0.62);
     --glass-border: rgba(255, 255, 255, 0.13);
     --glass-shadow: 0 8px 26px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.12);
@@ -113,8 +109,6 @@
   --danger: #e66767;
   --danger-ink: #f08a8a;
   --good-ink: #2fbf2f;
-  --good-soft: rgba(47, 191, 47, 0.18);
-  --bad-soft: rgba(230, 103, 103, 0.20);
   --glass-bg: rgba(32, 32, 31, 0.62);
   --glass-border: rgba(255, 255, 255, 0.13);
   --glass-shadow: 0 8px 26px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.12);
@@ -212,14 +206,7 @@ button:disabled { opacity: 0.3; cursor: default; }
 
 /* 요약 카드 */
 .summary { padding: 18px 18px 16px; }
-.sum-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sum-label { font-size: 14px; font-weight: 700; color: var(--ink-2); }
-.sum-delta {
-  padding: 2px 8px; border-radius: 999px;
-  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;
-}
-.sum-delta.dn { background: var(--good-soft); color: var(--good-ink); }
-.sum-delta.up { background: var(--bad-soft); color: var(--danger-ink); }
 .sum-big { font-size: 32px; font-weight: 800; letter-spacing: -0.02em; margin: 2px 0 10px; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .cur-u { font-size: 0.72em; font-weight: 600; color: var(--ink-2); }
 .cur-u.pre { margin-right: 0.16em; }
