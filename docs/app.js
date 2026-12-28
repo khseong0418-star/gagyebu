@@ -1,6 +1,6 @@
 'use strict';
 /* 가계부 — 오프라인 PWA. 모든 데이터는 이 기기(localStorage)에만 저장됩니다. */
-const APP_VERSION = '1.7.1';
+const APP_VERSION = '1.7.3';
 /** 이 화면 코드가 필요로 하는 안드로이드 앱 본체 versionCode (바로 업데이트 묶음에 기록, tools/make-ota.js) */
 const MIN_NATIVE = 6;
 const STORE_KEY = 'gagyebu.v1';
@@ -834,10 +834,14 @@ function txGroups(list, { withYear = false } = {}) {
   return html;
 }
 
-function txRow(t) {
+/** 날짜로 묶이지 않은 목록(통계 세부항목)용: 12/28 (월) */
+const mdw = date => { const d = parseYmd(date); return `${d.getMonth() + 1}/${d.getDate()} (${WD[d.getDay()]})`; };
+/** 내역 한 줄. date: 날짜도 표시, cat: 카테고리 이름 표시 (한 카테고리만 모은 목록에서는 뺌) */
+function txRow(t, { date = false, cat = true } = {}) {
   const c = catOf(t);
   // 결제수단은 목록에 표시하지 않음 (내역을 누르면 편집 화면에서 볼 수 있음)
-  const sub = [t.time || '', t.memo ? c.name : ''].filter(Boolean).join(' · ');
+  const when = [date ? mdw(t.date) : '', t.time || ''].filter(Boolean).join(' ');
+  const sub = [when, cat && t.memo ? c.name : ''].filter(Boolean).join(' · ');
   const pills = [
     t.refund ? '<span class="tx-pill ref">환불</span>' : '',
     t.rid ? '<span class="tx-pill">반복</span>' : '',
@@ -962,41 +966,6 @@ function trendChart(months, vals) {
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="최근 6개월 추이">${g}</svg>`;
 }
 
-/** 카테고리별 지출 SVG 도넛 차트 (조각을 누르면 해당 카테고리 내역) */
-function donutChart(rows, curV) {
-  const pos = rows.filter(([, v]) => v > 0);
-  const total = pos.reduce((s, [, v]) => s + v, 0);
-  if (!pos.length || !(total > 0)) return '';
-  const r = 64, sw = 24, cx = 88, cy = 88;
-  const C = 2 * Math.PI * r;
-  const gap = pos.length > 1 ? 2.2 : 0;
-  let offset = 0;
-  const slices = pos.map(([id, v]) => {
-    const col = catColor(id);
-    const c = catOf({ type: 'expense', cat: id });
-    const frac = v / total;
-    const len = Math.max(0.5, frac * C - gap);
-    const dashOffset = C * 0.25 - offset; // 12시 방향 시작
-    offset += frac * C;
-    return `<circle class="slice" data-act="catdetail" data-id="${esc(id)}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${col.c}" stroke-width="${sw}" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${dashOffset.toFixed(2)}"><title>${esc(c.name)} ${money(v)} (${Math.round(frac * 100)}%)</title></circle>`;
-  }).join('');
-  const centerTxt = money(curV);
-  const valFs = centerTxt.length > 11 ? 13 : centerTxt.length > 8 ? 14.5 : 16;
-  const top = pos.slice(0, 5);
-  const legend = top.map(([id]) => {
-    const c = catOf({ type: 'expense', cat: id });
-    return `<span><i style="background:${catColor(id).c}"></i>${esc(c.name)}</span>`;
-  }).join('');
-  return `<div class="donut-wrap">
-    <svg class="donut" viewBox="0 0 176 176" role="img" aria-label="카테고리별 지출 비중">
-      ${slices}
-      <text class="d-lbl" x="${cx}" y="${cy - 7}" text-anchor="middle">${Number(UI.month.slice(5))}월 지출</text>
-      <text class="d-val" x="${cx}" y="${cy + 13}" text-anchor="middle" style="font-size:${valFs}px">${esc(centerTxt)}</text>
-    </svg>
-    <div class="donut-legend">${legend}</div>
-  </div>`;
-}
-
 function viewStats() {
   const type = 'expense';
   const months = Array.from({ length: 6 }, (_, i) => addMonths(UI.month, i - 5));
@@ -1044,7 +1013,6 @@ function viewStats() {
     </section>
     <section class="card cat-card">
       <h3 class="card-title">카테고리별 지출</h3>
-      ${donutChart(rows, curV)}
       ${catRows || `<p class="empty-sm">${monthLabel(UI.month)} 지출 내역이 없어요</p>`}
     </section>
   </div>`;
@@ -1578,7 +1546,7 @@ function openExclDetail(month) {
       const list = txOfMonth(month).filter(t => !counted(t)).sort(sortTx);
       if (!list.length) return '<p class="empty-sm">합계에서 뺀 내역이 없어요</p>';
       return `<p class="detail-sum">${list.length}건 · <b>${netMoney(sums(list).excl)}</b> <small class="muted">(월 지출에 들어가지 않음)</small></p>
-        <ul class="tx-list card-in">${list.map(t => `<li>${txRow(t)}</li>`).join('')}</ul>
+        <ul class="tx-list card-in">${list.map(t => `<li>${txRow(t, { date: true })}</li>`).join('')}</ul>
         <p class="hint">내역을 눌러 ‘지출 합계에서 빼기’를 끄면 다시 합계에 들어가요.</p>`;
     },
   });
@@ -1593,7 +1561,7 @@ function openCatDetail(type, catId, month) {
       if (!list.length) return '<p class="empty-sm">내역이 없어요</p>';
       const s = sums(list);
       return `<p class="detail-sum">${list.length}건 · <b>${netMoney(s.exp)}</b>${s.excl ? ` <small class="muted">(합계에서 뺀 ${netMoney(s.excl)} 별도)</small>` : ''}</p>
-        <ul class="tx-list card-in">${list.map(t => `<li>${txRow(t)}</li>`).join('')}</ul>`;
+        <ul class="tx-list card-in">${list.map(t => `<li>${txRow(t, { date: true, cat: false })}</li>`).join('')}</ul>`;
     },
   });
 }
@@ -1957,9 +1925,11 @@ const tkeyOf = (refund, currency, amount, merchant) => `${refund ? 1 : 0}|${curr
 /**
  * 같은 결제를 두 앱이 함께 알려 주는 경우 [우선 앱, 다음 앱]: 우선 앱 알림으로 한 번만 기록.
  * KB Pay(카드 사용 알림, 가맹점 이름이 온전함) > KB스타뱅킹(계좌 출금 알림, 가맹점 이름이 잘림).
+ * 카카오페이 앱(결제한 곳 이름이 있음) > KB스타뱅킹의 '카카오페이' 출금 알림 (세 번째 값: 다음 앱 쪽 가맹점이 이것일 때만 짝).
  * 계좌에서만 나가는 출금(자동이체·간편결제 등)은 KB스타뱅킹 알림만 오므로 그대로 기록.
  */
-const PREFER = [[KB_PAY, KB_STAR]];
+const KAKAO_PAY = 'com.kakaopay.app';
+const PREFER = [[KB_PAY, KB_STAR], [KAKAO_PAY, KB_STAR, '카카오페이']];
 /** 결제 뒤 가맹점 이름을 다듬어 같은 결제를 한 번 더 알리는 지갑 앱 (Google Wallet, Samsung Wallet) */
 const WALLET_APPS = ['com.google.android.apps.walletnfcrel', 'com.samsung.android.spay'];
 const WALLET_REPEAT_MS = 3 * 60 * 60 * 1000;
@@ -1979,19 +1949,29 @@ function sameMerchant(a, b) {
   const ta = nameTokens(a), tb = nameTokens(b);
   return ta.length > 0 && ta.some(t => tb.includes(t));
 }
-/** 지갑 앱의 3시간 안 재알림: 같은 지갑 앱이나 다른 은행·카드 앱에 같은 금액·비슷한 가맹점이 다른 표기로 이미 있으면 같은 결제 */
-function walletRepeat(pkg, hit, merchant, time, selfId) {
+/**
+ * 지갑 앱의 3시간 안 재알림 (다음 결제를 할 때 이전 결제·취소를 다시 알리기도 함).
+ * - 은행·카드 앱이 같은 금액·가맹점을 이미 알렸으면 같은 결제: 새 결제라면 은행 알림이 먼저 와서 따로 적힘
+ * - 지갑 앱끼리는 가맹점 표기가 다를 때만 (이름까지 같으면 같은 가게에서 또 결제한 것일 수 있음)
+ */
+function walletRepeat(pkg, hit, merchant, time, selfId, refund) {
   if (!WALLET_APPS.includes(pkg) || !merchant) return false;
   return S.notifLog.some(l => {
     if (l.id === selfId || !(time > l.time && time - l.time < WALLET_REPEAT_MS)) return false;
-    if (l.status !== 'saved' && l.status !== 'dup') return false;
+    if (!['saved', 'dup', 'temp'].includes(l.status) && !l.hold) return false;
     const q = NP.parse(logSource(l));
-    if (!q.ok || q.refund || !q.merchant || q.merchant === merchant) return false;
+    if (!q.ok || !!q.refund !== !!refund || !q.merchant) return false;
+    if (WALLET_APPS.includes(l.pkg) && NP.normKey(q.merchant) === NP.normKey(merchant)) return false;
     const sameAmt = q.amounts.some(a => Math.abs(a.amount - hit.amount) < 0.005 && (!a.currency || !hit.currency || a.currency === hit.currency));
     return sameAmt && sameMerchant(q.merchant, merchant);
   });
 }
-/** Grab·TADA 결제 보류(on hold)와 은행 카드 가승인이 함께 오는 시간 창 (보통 0~1초) */
+/**
+ * 결제 보류(on hold) 뒤에 '실제 결제' 알림을 따로 보내는 앱. 이 앱의 보류와 함께 온 은행 알림만 가승인으로 보고 뺌.
+ * TADA 등은 보류 뒤 알림이 더 오지 않아서 은행 알림이 유일한 결제 기록임 (빼면 결제가 통째로 빠짐).
+ */
+const HOLD_THEN_CHARGE = ['com.grabtaxi.passenger'];
+/** Grab 결제 보류(on hold)와 은행 카드 가승인이 함께 오는 시간 창 (보통 0~1초) */
 const HOLD_PAIR_MS = 30 * 1000;
 /** 가승인 취소·예약번호 중복 확인 시간 창 */
 const HOLD_REV_MS = 24 * 60 * 60 * 1000;
@@ -2000,12 +1980,12 @@ const sameAmtInList = (amounts, hit) => Array.isArray(amounts) && amounts.some(a
   const c = resolveHoldCur(a);
   return Math.abs(a.amount - hit.amount) < 0.005 && (!c || !hit.currency || c === hit.currency);
 });
-/** 은행 결제 알림 직전·직후에 같은 금액의 결제 보류(hold) 알림(Grab·TADA 등)이 함께 왔는지 */
+/** 은행 결제 알림 직전·직후에 같은 금액의 결제 보류(hold) 알림(Grab)이 함께 왔는지 */
 function findCompanionHold(pkg, hit, fullText, time, selfId) {
   const hay = NP.normKey(fullText);
   if (!hay) return null;
   return S.notifLog.find(l => {
-    if (l.id === selfId || !l.pkg || l.pkg === pkg || S.settings.notifBlock.includes(l.pkg)) return false;
+    if (l.id === selfId || l.pkg === pkg || !HOLD_THEN_CHARGE.includes(l.pkg) || S.settings.notifBlock.includes(l.pkg)) return false;
     if (Math.abs(l.time - time) > HOLD_PAIR_MS) return false;
     const ak = NP.normKey(l.app);
     if (ak.length < 3 || !hay.includes(ak)) return false;
@@ -2013,9 +1993,9 @@ function findCompanionHold(pkg, hit, fullText, time, selfId) {
     return !!q.hold && sameAmtInList(q.amounts, hit);
   }) || null;
 }
-/** 은행 가승인 알림이 0.1초 먼저 적힌 직후 Grab·TADA on hold 알림이 온 경우, 방금 적은 가승인 지출을 찾음 */
+/** 은행 가승인 알림이 0.1초 먼저 적힌 직후 Grab on hold 알림이 온 경우, 방금 적은 가승인 지출을 찾음 */
 function findCompanionBankHoldTx(holdPkg, holdApp, holdAmounts, time, selfId) {
-  if ((holdPkg && S.settings.notifBlock.includes(holdPkg)) || !Array.isArray(holdAmounts) || !holdAmounts.length) return null;
+  if (!HOLD_THEN_CHARGE.includes(holdPkg) || S.settings.notifBlock.includes(holdPkg) || !Array.isArray(holdAmounts) || !holdAmounts.length) return null;
   const ak = NP.normKey(holdApp);
   if (ak.length < 3) return null;
   for (const l of S.notifLog) {
@@ -2075,9 +2055,14 @@ function sameTkey(a, b) {
 /** 짝 앱에서 온, 아직 짝지어지지 않은 같은 결제 알림 (시간이 가장 가까운 것) */
 function findPairLog(pkg, tkey, time, selfId) {
   if (!pkg || !PREFER.some(p => p.includes(pkg))) return null;
+  // 가맹점이 정해진 짝(카카오페이)은 다음 앱 쪽 알림의 가맹점까지 맞아야 함
+  const shopOk = l => {
+    const [, second, shop] = PREFER.find(([p, s]) => (p === pkg && s === l.pkg) || (p === l.pkg && s === pkg));
+    return !shop || String((pkg === second ? tkey : l.tkey) || '').split('|')[3] === shop;
+  };
   return S.notifLog
     .filter(l => l.id !== selfId && !l.pair && pairRank(pkg, l.pkg) !== 0 && (l.status === 'saved' || l.status === 'temp')
-      && Math.abs(l.time - time) < PAIR_MS && sameTkey(l.tkey, tkey))
+      && Math.abs(l.time - time) < PAIR_MS && sameTkey(l.tkey, tkey) && shopOk(l))
     .sort((x, y) => Math.abs(x.time - time) - Math.abs(y.time - time))[0] || null;
 }
 /**
@@ -2109,6 +2094,7 @@ function analyzeNotif(n, { skipId, logId, paired } = {}) {
   const p = NP.parse(n);
   if (!p.ok) {
     if (p.hold) {
+      if (!HOLD_THEN_CHARGE.includes(n.pkg)) return { status: 'ignored', note: '결제 전 금액 보류(hold) 알림 — 은행·카드 알림으로 기록' };
       const dropHold = findCompanionBankHoldTx(n.pkg, app, p.amounts, time, logId);
       return { status: 'ignored', hold: 1, dropHold, note: p.reason };
     }
@@ -2139,7 +2125,7 @@ function analyzeNotif(n, { skipId, logId, paired } = {}) {
   const key = NP.normKey(memo);
   const tkey = tkeyOf(refund, hit.currency || base, hit.amount, p.merchant);
   const near = t0 => Math.abs(t0 - time) < 10 * 60 * 1000;
-  // Grab·TADA 결제 보류(on hold)와 30초 안에 함께 온 은행 가승인 알림은 기록하지 않음 (실제 결제 알림으로 기록)
+  // Grab 결제 보류(on hold)와 30초 안에 함께 온 은행 가승인 알림은 기록하지 않음 (실제 결제 알림으로 기록)
   if (!refund) {
     const holdMate = findCompanionHold(n.pkg, hit, `${n.title || ''} ${n.text || ''}`, time, logId);
     if (holdMate) return { status: 'ignored', hold: 1, memo, tkey, note: `${holdMate.app} 결제 보류(hold)와 함께 온 가승인 — 실제 결제 알림으로 기록`.slice(0, 80) };
@@ -2185,14 +2171,15 @@ function analyzeNotif(n, { skipId, logId, paired } = {}) {
     // 임시 거래로 지운 결제·취소의 중복 알림 (몇 분 안에 오는 문자·앱 알림 중복만; 같은 금액의 실제 요금은 보통 더 늦게 옴)
     S.notifLog.some(l => l.status === 'temp' && l.tkey === tkey && Math.abs(l.time - time) < 3 * 60 * 1000);
   if (dup) return { status: 'dup', note: '같은 결제가 이미 기록됨 (문자·앱 알림 중복 등)' };
-  // 지갑 앱이 결제 뒤 가맹점 이름만 다듬어 같은 결제를 다시 알리는 경우 (SMP*SHAN CHENG → Shan Cheng (Ipoh Delicacies))
-  if (!refund && !replace && walletRepeat(n.pkg, hit, p.merchant, time, logId))
-    return { status: 'dup', note: '지갑 앱이 가맹점 이름을 바꿔 다시 보낸 같은 결제' };
+  // 지갑 앱이 같은 결제·취소를 나중에 다시 알리는 경우 (취소 재알림이 그 뒤의 새 결제를 지우지 않게 임시 거래보다 먼저 봄)
+  if (!replace && walletRepeat(n.pkg, hit, p.merchant, time, logId, refund))
+    return { status: 'dup', note: `지갑 앱이 다시 알린 같은 ${refund ? '취소' : '결제'}` };
   // 결제 직후 전액 취소 = 임시 거래: 결제 기록을 지우고 취소도 남기지 않음
   if (isTempPair(origPay, time)) return { status: 'temp', note: `결제 직후 전액 취소된 임시 거래 (${origPay.memo} 결제 기록을 지움)`.slice(0, 80), origId: origPay.id, memo, tkey, hit, time };
-  // 가맹점을 못 찾아 앱 이름으로 적은 기록끼리는 카테고리를 따라가지 않음 (은행 앱 알림이 모두 한 카테고리로 몰리지 않게)
+  // 가맹점을 못 찾아 앱 이름으로 적은 기록끼리는 카테고리를 따라가지 않음 (은행 앱 알림이 모두 한 카테고리로 몰리지 않게).
+  // 학습은 이 알림보다 앞선 기록만 봄 (다시 인식할 때 나중 기록 때문에 예전 카테고리가 바뀌지 않게)
   const cat = orig0 && S.categories.expense.some(c => c.id === orig0.cat) ? orig0.cat
-    : NP.guessCategory(memo, 'expense', p.merchant ? expTx().filter(t => t.id !== skipId && !(replace && t.id === replace.txId)).sort(sortTx) : [], S.categories.expense, `${n.title || ''} ${n.text || ''}`);
+    : NP.guessCategory(memo, 'expense', p.merchant ? expTx().filter(t => t.id !== skipId && !(replace && t.id === replace.txId) && txTs(t) <= time).sort(sortTx) : [], S.categories.expense, `${n.title || ''} ${n.text || ''}`);
   const info = { type: 'expense', refund, memo, merchantFound: !!p.merchant, date: ymd(new Date(time)), cat, time, app, hit, amount, orig, tkey, splitPay, replace, method: guessMethod(app) };
   if (amount === null) return { status: 'review', note: hit.currency ? `${hit.currency} 환율이 없어 확인 필요` : '통화를 알 수 없어 확인 필요', ...info };
   return { status: 'saved', note: '', ...info };

@@ -142,7 +142,7 @@ button {
   cursor: pointer; -webkit-user-select: none; user-select: none; touch-action: manipulation;
 }
 button:disabled { opacity: 0.3; cursor: default; }
-:where(svg:not(.chart):not(.donut)) { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+:where(svg:not(.chart)) { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .grow { flex: 1; min-width: 0; }
 .muted { color: var(--ink-2); font-weight: 400; }
 .inc-ink { color: var(--income-ink); }
@@ -373,15 +373,6 @@ button:disabled { opacity: 0.3; cursor: default; }
 .bar.thin { height: 6px; margin-top: 7px; }
 .bar.thin i { background: var(--cat-c, var(--series)); }
 .card-title { font-size: 14px; font-weight: 700; color: var(--ink-2); padding: 14px 16px 2px; margin: 0; }
-.donut-wrap { display: flex; flex-direction: column; align-items: center; padding: 10px 14px 14px; border-bottom: 1px solid var(--line); }
-.donut { width: 176px; height: 176px; display: block; overflow: visible; }
-.donut .slice { cursor: pointer; transition: opacity 0.15s; }
-.donut .slice:active { opacity: 0.78; }
-.donut .d-lbl { fill: var(--ink-2); font-size: 11px; font-weight: 600; }
-.donut .d-val { fill: var(--ink); font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.donut-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 12px; margin-top: 10px; font-size: 12px; color: var(--ink-2); }
-.donut-legend span { display: inline-flex; align-items: center; gap: 5px; }
-.donut-legend i { width: 8px; height: 8px; border-radius: 50%; display: block; flex: none; }
 
 /* 설정 */
 .list { overflow: hidden; }

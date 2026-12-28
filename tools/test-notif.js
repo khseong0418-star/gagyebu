@@ -84,6 +84,22 @@ const cases = [
   // ---- Google Wallet: $만 오지만 UOB 카드라 싱가포르 달러 ----
   { app: 'Google Wallet', title: 'BUS/MRT', text: '$4.15 with UOB One Debit VISA ••1234',
     want: { type: 'expense', amount: 4.15, currency: 'SGD', merchant: 'BUS/MRT', cat: 'transport' } },
+  // 가게 이름 속 bal·limit은 잔액·한도 문구가 아님
+  { app: 'Google Wallet', title: 'WWW.TADA.GLOBAL', text: '$18.40 with UOB One Debit VISA ••1234',
+    want: { type: 'expense', amount: 18.4, currency: 'SGD', merchant: 'WWW.TADA.GLOBAL', cat: 'transport' } },
+  { app: 'Google Wallet', title: 'NEW BALANCE', text: '$120.00 with UOB One Debit VISA ••1234',
+    want: { type: 'expense', amount: 120, currency: 'SGD', merchant: 'NEW BALANCE' } },
+  { app: 'Google Wallet', title: 'Bali Thai', text: '$9.00 with OCBC Rewards Mastercard ••1234',
+    want: { type: 'expense', amount: 9, currency: 'SGD', merchant: 'Bali Thai' } },
+  { app: 'Google Wallet', title: 'WWW.TADA.GLOBAL', text: '-$18.40 was refunded to UOB One Debit VISA ••1234',
+    want: { type: 'income', refund: true, amount: 18.4, currency: 'SGD', merchant: 'WWW.TADA.GLOBAL' } },
+  // 숫자로 시작하는 가게
+  { app: 'UOB TMRW', title: 'UOB TMRW', text: 'You made a NETS QR payment of SGD 5.50 to 123 NOODLE HOUSE on your a/c ending 1234 at 10:00AM SGT, 1 Dec 26. If unauthorised, call UOB 24/7 Fraud Hotline.',
+    want: { type: 'expense', amount: 5.5, currency: 'SGD', merchant: '123 NOODLE HOUSE' } },
+  { app: 'UOB TMRW', title: 'UOB - Transaction Alert', text: 'A transaction of SGD 3.50 was made with your UOB Card ending 1234 on 22/12/26 at 7-ELEVEN PUNGGOL. If unauthorised, call 24/7 Fraud Hotline now',
+    want: { type: 'expense', amount: 3.5, currency: 'SGD', merchant: '7-ELEVEN PUNGGOL', cat: 'living' } },
+  { app: 'UOB TMRW', title: 'UOB TMRW', text: 'You made a payment of SGD 8.00 at 10:00AM on 1 Dec 26.',
+    want: { type: 'expense', amount: 8, currency: 'SGD', merchant: 'UOB TMRW' } },
   // 환불 문자 끝의 'next statement'는 명세서 안내가 아님
   { app: 'Messages', title: 'UOB', text: 'A refund of SGD55.30 from Trip.com has been made to your UOB card ending 1234 on 22 Nov 2026. The refund will be posted in your next statement.',
     want: { type: 'income', refund: true, amount: 55.3, currency: 'SGD', merchant: 'Trip.com', cat: 'travel' } },
@@ -142,6 +158,10 @@ const cases = [
   // 결제 전 금액 보류: 실제 결제 알림이 따로 오므로 기록하지 않음
   { app: 'Grab', title: 'S$23.60 is currently on hold', text: "You'll only be charged the final amount once the service is complete. Any unused amount will be returned to your payment method.", want: null },
   { app: 'TADA', title: 'Authorisation Hold Placed', text: "$38.56 is on hold on your payment method. You'll only be charged the final amount when your trip is completed.", want: null },
+  // 다른 은행 계좌로 보낸 이체, 아직 빠져나가지 않은 자동납부 안내
+  { app: 'UOB TMRW', title: 'UOB TMRW', text: 'You made a one-time transfer of SGD 1000.00 to DBS BANK LTD a/c ending 1234 at 2:00PM SGT, 1 Dec 26.', want: null },
+  { app: 'Messages', title: '114', text: '[통신사] 자동납부 인출일 안내 홍**님, 요금이 간편결제머니로 인출될 예정입니다. - 납부하실 금액: 45,000원 - 인출 예정일: 2026년 12월 1일(화)', want: null },
+  { app: 'Google Wallet', title: 'BUS/MRT', text: 'Your card balance is $12.00', want: null },
   { app: 'UOB', title: 'UOB', text: 'Your credit card statement is ready. Statement balance SGD 1,234.56, minimum due SGD 50.00.', want: null },
 ];
 
@@ -179,6 +199,13 @@ const hist = [{ type: 'expense', cat: 'gift', memo: 'Hawker Chan' }];
 const learned = N.guessCategory('HAWKER CHAN', 'expense', hist, EXP, '');
 if (learned === 'gift') { pass++; console.log('✓ 과거 기록 기반 카테고리 추정'); }
 else { fail++; console.log(`✗ 과거 기록 기반 카테고리 추정: ${learned}`); }
+
+// 달마다·지점마다 바뀌는 끝 번호는 떼고 학습
+for (const [memo, past, cat] of [['행복생명12-02', '행복생명11-02', 'health'], ['McDonalds 930151', 'McDonalds 930144', 'gift'], ['GS25 연수', 'CU 12', 'living']]) {
+  const got = N.guessCategory(memo, 'expense', [{ type: 'expense', cat: past === 'CU 12' ? 'gift' : cat, memo: past }], EXP, '');
+  if (got === cat) { pass++; console.log(`✓ 끝 번호가 다른 가맹점 학습 | ${memo}`); }
+  else { fail++; console.log(`✗ 끝 번호가 다른 가맹점 학습 | ${memo}: ${got} ≠ ${cat}`); }
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
