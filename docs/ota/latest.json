@@ -1,8 +1,8 @@
 {
-  "version": "1.7.3",
+  "version": "1.8.0",
   "minNative": 6,
-  "bundle": "bundle-1.7.3.json",
-  "size": 314579,
-  "sha256": "16452a85751758a8252ea9c94d93c10c734034e9ab61c2bd8f0825f1ead84e9b",
-  "sig": "MEUCIQCqbSlRSPAjEvxQ4oXpuLeq9CtA78k/yYdvrPRSwvxCEQIgQNwkvVFxjHXTDLTZ3oyketL7G3zpiYke7rVNUMHpeYs="
+  "bundle": "bundle-1.8.0.json",
+  "size": 329967,
+  "sha256": "b39da9faa1ddb5fdde9ced9041e7cce6a0191aabe25958052db0b1a6498a2785",
+  "sig": "MEUCIQCh23Mo85xI4g+WbhioR0oS/ZPZeYti6ssiz3BJdPipJwIgTFoTLbRV55CxyVa8jjQt6gJuTYZaCWn5EPZK14WuB38="
 }

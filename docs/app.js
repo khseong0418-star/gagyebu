@@ -1,6 +1,6 @@
 'use strict';
 /* 가계부 — 오프라인 PWA. 모든 데이터는 이 기기(localStorage)에만 저장됩니다. */
-const APP_VERSION = '1.7.3';
+const APP_VERSION = '1.8.0';
 /** 이 화면 코드가 필요로 하는 안드로이드 앱 본체 versionCode (바로 업데이트 묶음에 기록, tools/make-ota.js) */
 const MIN_NATIVE = 6;
 const STORE_KEY = 'gagyebu.v1';
@@ -647,8 +647,10 @@ function load() {
 function save() {
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify(S));
+    return true;
   } catch (e) {
     toast('저장하지 못했어요. 저장 공간을 확인해 주세요.');
+    return false;
   }
 }
 let S = load();
@@ -761,6 +763,7 @@ function renderTop() {
       q.value = UI.query;
       q.addEventListener('input', () => {
         UI.query = q.value;
+        UI.searchMax = SEARCH_PAGE;
         $('#view').innerHTML = viewSearch();
       });
       q.addEventListener('keydown', e => { if (e.key === 'Enter') q.blur(); });
@@ -855,6 +858,8 @@ function txRow(t, { date = false, cat = true } = {}) {
   </button>`;
 }
 
+/** 검색 결과는 최근 것부터 이만큼씩 그림 (내역이 수천 건이면 한꺼번에 그리기 느림) */
+const SEARCH_PAGE = 150;
 function viewSearch() {
   const q = UI.query.trim().toLowerCase();
   if (!q) return '<p class="empty-sm">메모, 상세·#태그, 카테고리, 결제수단, 금액으로<br>전체 기간의 내역을 찾아요.</p>';
@@ -864,8 +869,12 @@ function viewSearch() {
   });
   if (!res.length) return `<p class="empty-sm">‘${esc(UI.query.trim())}’ 검색 결과가 없어요</p>`;
   const s = sums(res);
-  return `<section class="card search-sum"><span>${res.length}건</span><span>합계 <b>${netMoney(s.exp)}</b>${s.excl ? ` <small class="muted">(합계 제외 ${netMoney(s.excl)})</small>` : ''}</span></section>` +
-    txGroups(res, { withYear: true });
+  // 하루 합계가 잘리지 않게 날짜 단위로 끊음
+  const sorted = [...res].sort(sortTx), last = sorted[Math.min(UI.searchMax || SEARCH_PAGE, sorted.length) - 1].date;
+  const shown = sorted.filter(t => t.date >= last);
+  return `<section class="card search-sum"><span>${res.length.toLocaleString('ko-KR')}건</span><span>합계 <b>${netMoney(s.exp)}</b>${s.excl ? ` <small class="muted">(합계 제외 ${netMoney(s.excl)})</small>` : ''}</span></section>` +
+    txGroups(shown, { withYear: true }) +
+    (shown.length < res.length ? `<button class="btn block" data-act="searchMore">이전 내역 더 보기 (${(res.length - shown.length).toLocaleString('ko-KR')}건)</button>` : '');
 }
 
 /* ---------- 달력 ---------- */
@@ -1080,6 +1089,7 @@ function viewSettings() {
     ${setRow('backupShare', '📤', '백업 보내기', '드라이브·메일 등', 'transport')}
     ${setRow('backupSave', '💾', '백업 파일 저장', '다운로드', 'edu')}
     ${setRow('restore', '📥', '백업에서 복원', '', 'cafe')}
+    ${setRow('importTx', '📂', '내역 가져오기', '다른 가계부에서', 'edu')}
     ${setRow('csv', '📊', 'CSV 내보내기', '엑셀용', 'health')}
     ${setRow('diag', '🩺', '분석용 로그 보내기', '앱 개선용', 'beauty')}
   </div>
@@ -2962,6 +2972,7 @@ $('#file-in').addEventListener('change', async e => {
   let data;
   try {
     const j = JSON.parse(await file.text());
+    if (j && j.app === 'gagyebu-import') { openImport(j); return; }
     data = j && j.app === 'gagyebu' ? j.data : j;
     if (!data || !Array.isArray(data.tx)) throw new Error('bad format');
   } catch {
@@ -2977,6 +2988,157 @@ $('#file-in').addEventListener('change', async e => {
   commit();
   toast(`복원했어요 · 내역 ${S.tx.length}건`);
 });
+/* ================= 내역 가져오기 (다른 가계부에서 옮긴 파일) ================= */
+// 파일: { app: 'gagyebu-import', source, base: 'SGD', categories: [{id,name,icon}], tx: [{id,date,time,amount,cat,memo,…}] }
+/** 가져온 내역의 id 앞부분: 같은 파일을 다시 골라도 두 번 들어가지 않고, 한꺼번에 지울 수도 있음 */
+const IMP = 'imp-';
+const isImported = t => t.id.startsWith(IMP);
+/** 같은 지출이 하루 이틀 뒤에 적힌 경우까지 같은 것으로 봄 */
+const IMP_DAYS = 2;
+/**
+ * 앱에 없는 내역만 골라냄 (데이터는 바꾸지 않음). 앱에 이미 있는 기록은 그대로 두고 파일 쪽을 건너뜀.
+ * 같은 지출: 통화·금액이 같고 날짜가 같은 것 → 하루 → 이틀 차이 순으로 한 건씩 짝지음.
+ * 앱에 같은 날 같은 카테고리 두 건으로 나눠 적힌 합도 같은 것으로 봄 (두 번에 나눠 낸 경우).
+ */
+function planImport(j) {
+  const cats = [...S.categories.expense], newCats = [], catMap = new Map();
+  for (const c of Array.isArray(j.categories) ? j.categories : []) {
+    if (!c || !c.id || !c.name) continue;
+    const have = cats.find(x => x.id === String(c.id)) || cats.find(x => x.name === c.name);
+    if (have) { catMap.set(String(c.id), have.id); continue; }
+    const add = { id: String(c.id).slice(0, 40), name: String(c.name).slice(0, 12), icon: String(c.icon || '📦').slice(0, 8) };
+    newCats.push(add);
+    cats.push(add);
+  }
+  const etc = (cats.find(c => c.name === '기타') || cats[cats.length - 1]).id;
+  const catId = id => { const k = catMap.get(id) || id; return cats.some(c => c.id === k) ? k : etc; };
+  // 백업 복원과 같은 정리를 거쳐 앱이 쓰는 모양으로
+  const file = migrate({ settings: S.settings, categories: S.categories, tx: j.tx }).tx
+    .filter(t => t.type === 'expense').map(t => ({ ...t, id: IMP + t.id, cat: catId(t.cat) }));
+  const payKey = t => `${t.refund ? 1 : 0}|${t.ocur || S.settings.currency}|${(t.ocur ? t.oamt : t.amount).toFixed(2)}`;
+  const dayNo = t => Math.round(parseYmd(t.date).getTime() / 864e5);
+  const have = new Set(S.tx.map(t => t.id)), mine = expTx().filter(t => !isImported(t)), byPay = new Map(), used = new Set();
+  for (const t of mine) byPay.set(payKey(t), [...(byPay.get(payKey(t)) || []), t]);
+  const again = file.filter(t => have.has(t.id)), same = [];
+  let rest = file.filter(t => !have.has(t.id));
+  for (let gap = 0; gap <= IMP_DAYS; gap++) {
+    // 같은 금액이 여럿이면 시각이 가까운 것끼리 먼저
+    const pairs = rest.flatMap(t => (byPay.get(payKey(t)) || []).filter(o => !used.has(o.id) && Math.abs(dayNo(o) - dayNo(t)) === gap)
+      .map(o => ({ t, o, far: Math.abs(txTs(o) - txTs(t)) }))).sort((x, y) => x.far - y.far);
+    const done = new Set();
+    for (const { t, o } of pairs) {
+      if (done.has(t.id) || used.has(o.id)) continue;
+      done.add(t.id);
+      used.add(o.id);
+      same.push({ t, own: [o] });
+    }
+    rest = rest.filter(t => !done.has(t.id));
+  }
+  const add = rest.filter(t => {
+    const day = mine.filter(x => !used.has(x.id) && x.date === t.date && x.cat === t.cat && !!x.refund === !!t.refund && (x.ocur || '') === (t.ocur || ''));
+    const val = x => (x.ocur ? x.oamt : x.amount);
+    for (let a = 0; a < day.length; a++) for (let b = a + 1; b < day.length; b++) {
+      if (Math.abs(val(day[a]) + val(day[b]) - val(t)) >= 0.005) continue;
+      used.add(day[a].id);
+      used.add(day[b].id);
+      same.push({ t, own: [day[a], day[b]] });
+      return false;
+    }
+    return true;
+  });
+  return { add, same, again, newCats, usedCats: newCats.filter(c => add.some(t => t.cat === c.id)), catsAfter: cats };
+}
+function openImport(j) {
+  const base = String(j.base || '');
+  if (!Array.isArray(j.tx) || !j.tx.length) { toast('가져올 내역이 없는 파일이에요'); return; }
+  if (base !== S.settings.currency) { toast(`기본 통화를 ${CUR[base] ? base : 'SGD'}로 바꾼 뒤 가져와 주세요`); return; }
+  const p = planImport(j), all = [...p.add, ...p.same.map(x => x.t), ...p.again].map(t => t.date).sort();
+  const ymText = d => `${d.slice(0, 4)}년 ${Number(d.slice(5, 7))}월`;
+  const catName = t => (p.catsAfter.find(c => c.id === t.cat) || {}).name || '';
+  const row = (t, extra = '') => `<li><span class="imp-d">${esc(mdw(t.date))}</span><span class="imp-m">${esc(t.memo || catName(t))}${extra || t.memo ? `<small>${extra || esc(catName(t))}</small>` : ''}</span><b>${esc(t.ocur ? fmtCur(t.oamt, t.ocur) : money(t.amount))}</b></li>`;
+  // 앱에 이미 기록이 있는 달은 무엇이 더해지는지 하나씩 볼 수 있게
+  const months = [...new Set(p.add.map(t => ymOf(t.date)))].filter(m => txOfMonth(m).some(t => !isImported(t))).sort();
+  const odd = p.same.filter(x => x.own.length > 1 || x.own[0].date !== x.t.date);
+  openSheet({
+    title: '내역 가져오기',
+    body: `<p class="confirm-msg"><b>${esc(String(j.source || '다른 가계부').slice(0, 40))}</b> · ${ymText(all[0])} ~ ${ymText(all[all.length - 1])} · ${all.length.toLocaleString('ko-KR')}건</p>
+      <div class="card-in list">
+        <div class="row"><span class="grow">새로 추가</span><b>${p.add.length.toLocaleString('ko-KR')}건 · ${money(sums(p.add).exp)}</b></div>
+        <div class="row"><span class="grow">이미 앱에 있어서 건너뜀</span><b>${p.same.length.toLocaleString('ko-KR')}건</b></div>
+        ${p.again.length ? `<div class="row"><span class="grow">전에 가져온 것</span><b>${p.again.length.toLocaleString('ko-KR')}건</b></div>` : ''}
+        ${p.usedCats.length ? `<div class="row"><span class="grow">새 카테고리</span><b>${p.usedCats.map(c => `${esc(c.icon)} ${esc(c.name)}`).join(', ')}</b></div>` : ''}
+      </div>
+      ${months.map(m => {
+        const now = txOfMonth(m), plus = p.add.filter(t => ymOf(t.date) === m).sort(sortTx);
+        return `<details class="usb"><summary>${monthLabel(m)}: 지금 ${now.length}건에 ${plus.length}건 추가</summary>
+          <p class="hint">월 지출 ${money(sums(now).exp)} → ${money(sums(now).exp + sums(plus).exp)}. 지금 앱에 있는 기록은 바뀌지 않아요.</p>
+          <ul class="imp-list">${plus.map(t => row(t)).join('')}</ul></details>`;
+      }).join('')}
+      ${odd.length ? `<details class="usb"><summary>날짜·건수는 다르지만 같은 것 ${odd.length}건</summary>
+        <ul class="imp-list">${odd.map(x => row(x.t, `앱: ${x.own.map(o => `${esc(mdw(o.date))} ${esc(o.memo || catOf(o).name)}`).join(' + ')}`)).join('')}</ul></details>` : ''}
+      <p class="hint">가져오기 전에 지금 데이터를 백업 파일로 먼저 저장해요. 가져온 내역은 설정 → 내역 가져오기에서 한꺼번에 지울 수도 있어요.</p>`,
+    footer: `<button class="btn grow" data-f="no">취소</button><button class="btn primary grow" data-f="ok" ${p.add.length ? '' : 'disabled'}>${p.add.length.toLocaleString('ko-KR')}건 가져오기</button>`,
+    mount(w) {
+      $('.sheet-foot', w).addEventListener('click', e => {
+        const b = e.target.closest('[data-f]');
+        if (!b) return;
+        if (b.dataset.f === 'ok' && !applyImport(p)) return;
+        closeSheet();
+      });
+    },
+  });
+}
+/** 백업을 저장한 뒤 내역을 더함. 저장 공간이 모자라면 원래대로 되돌림 */
+function applyImport(p) {
+  const name = `gagyebu-backup-${todayStr()}-before-import.json`;
+  if (NATIVE) { if (!nativeSaveFile(name, 'application/json', backupJson(), false)) return false; }
+  else downloadBlob(new Blob([backupJson()], { type: 'application/json' }), name);
+  const tx = S.tx, cats = S.categories.expense, at = cats.findIndex(c => c.name === '기타');
+  S.tx = [...tx, ...p.add];
+  S.categories.expense = [...cats];
+  S.categories.expense.splice(at < 0 ? cats.length : at, 0, ...p.usedCats);
+  S.settings.lastBackup = Date.now();
+  if (!save()) {
+    S.tx = tx;
+    S.categories.expense = cats;
+    save();
+    return false;
+  }
+  diagEv('import', `추가 ${p.add.length}, 건너뜀 ${p.same.length}, 전에 가져온 것 ${p.again.length}`);
+  commit();
+  const ids = new Set(p.add.map(t => t.id));
+  toast(`${p.add.length.toLocaleString('ko-KR')}건을 가져왔어요`, { label: '되돌리기', fn: () => { removeImported(t => ids.has(t.id), p.usedCats); toast('가져오기를 되돌렸어요'); } });
+  return true;
+}
+/** 가져온 내역을 지움. 함께 만든 카테고리는 더 쓰는 내역이 없을 때만 지움 */
+function removeImported(pick, cats = []) {
+  S.tx = S.tx.filter(t => !(isImported(t) && pick(t)));
+  S.categories.expense = S.categories.expense.filter(c => !cats.some(x => x.id === c.id) || [...S.tx, ...S.recurring].some(t => t.cat === c.id));
+  commit();
+}
+async function openImportMenu() {
+  const n = S.tx.filter(isImported).length;
+  if (!n) { $('#file-in').click(); return; }
+  openSheet({
+    title: '내역 가져오기',
+    body: `<p class="confirm-msg">가져온 내역이 <b>${n.toLocaleString('ko-KR')}건</b> 있어요. 새 파일을 고르면 아직 없는 내역만 더해요.</p>
+      <button class="btn block danger-ink" data-x="del">가져온 내역 ${n.toLocaleString('ko-KR')}건 지우기</button>
+      <p class="hint">직접 적거나 알림으로 기록한 내역은 지워지지 않아요.</p>`,
+    footer: '<button class="btn primary grow" data-x="pick">파일 고르기</button>',
+    mount(w) {
+      w.addEventListener('click', async e => {
+        const b = e.target.closest('[data-x]');
+        if (!b) return;
+        if (b.dataset.x === 'pick') { closeSheet(); $('#file-in').click(); return; }
+        const ok = await confirmBox(`가져온 내역 <b>${n.toLocaleString('ko-KR')}건</b>을 지울까요?<br><small>가져온 뒤 고친 내용도 함께 사라져요.</small>`, { ok: '지우기', danger: true });
+        if (!ok) return;
+        removeImported(() => true);
+        closeSheet();
+        toast('가져온 내역을 지웠어요');
+      });
+    },
+  });
+}
 async function resetAll() {
   const ok = await confirmBox('모든 내역·카테고리·반복 설정이 삭제돼요.<br><b>되돌릴 수 없으니</b> 먼저 백업해 두는 것을 권장해요.', { ok: '전체 삭제', danger: true });
   if (!ok) return;
@@ -3032,6 +3194,8 @@ const ACT = {
   backupSave,
   diag: openDiag,
   restore: () => $('#file-in').click(),
+  importTx: openImportMenu,
+  searchMore: () => { UI.searchMax = (UI.searchMax || SEARCH_PAGE) + SEARCH_PAGE; $('#view').innerHTML = viewSearch(); },
   csv: exportCsv,
   reset: resetAll,
   inbox: openInbox,
