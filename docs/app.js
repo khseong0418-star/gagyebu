@@ -1,6 +1,6 @@
 'use strict';
 /* 가계부 — 오프라인 PWA. 모든 데이터는 이 기기(localStorage)에만 저장됩니다. */
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.9.1';
 /** 이 화면 코드가 필요로 하는 안드로이드 앱 본체 versionCode (바로 업데이트 묶음에 기록, tools/make-ota.js) */
 const MIN_NATIVE = 6;
 const STORE_KEY = 'gagyebu.v1';
@@ -661,6 +661,7 @@ const UI = {
   selDay: todayStr(),
   searchOpen: false,
   query: '',
+  searchExcl: false, // 검색에서 '합계 제외' 내역만 보기
 };
 
 function commit() {
@@ -819,7 +820,8 @@ function backupNudge() {
     <button class="btn primary" data-act="backupShare">백업</button></div>`;
 }
 
-function txGroups(list, { withYear = false } = {}) {
+/** excl: 합계 제외 내역만 모은 목록이라 날짜 옆에도 그 금액을 표시 */
+function txGroups(list, { withYear = false, excl = false } = {}) {
   const groups = new Map();
   for (const t of [...list].sort(sortTx)) {
     if (!groups.has(t.date)) groups.set(t.date, []);
@@ -831,7 +833,7 @@ function txGroups(list, { withYear = false } = {}) {
     const d = parseYmd(date);
     const s = sums(items);
     const label = (withYear ? `${d.getFullYear()}년 ${d.getMonth() + 1}월 ` : '') + `${d.getDate()}일 ${WD[d.getDay()]}요일` + (date === today ? ' · 오늘' : '');
-    html += `<section><header class="day-head"><span>${label}</span><span class="day-sum">${netMoney(s.exp)}</span></header>
+    html += `<section><header class="day-head"><span>${label}</span><span class="day-sum">${netMoney(excl ? s.excl : s.exp)}</span></header>
       <ul class="tx-list card">${items.map(t => `<li>${txRow(t)}</li>`).join('')}</ul></section>`;
   }
   return html;
@@ -861,19 +863,23 @@ function txRow(t, { date = false, cat = true } = {}) {
 /** 검색 결과는 최근 것부터 이만큼씩 그림 (내역이 수천 건이면 한꺼번에 그리기 느림) */
 const SEARCH_PAGE = 150;
 function viewSearch() {
-  const q = UI.query.trim().toLowerCase();
-  if (!q) return '<p class="empty-sm">메모, 상세·#태그, 카테고리, 결제수단, 금액으로<br>전체 기간의 내역을 찾아요.</p>';
+  const q = UI.query.trim().toLowerCase(), only = UI.searchExcl;
+  const filter = `<div class="filter-row"><button class="chip${only ? ' on' : ''}" data-act="searchExcl" aria-pressed="${only}">합계 제외</button></div>`;
+  if (!q && !only) return filter + '<p class="empty-sm">메모, 상세·#태그, 카테고리, 결제수단, 금액으로<br>전체 기간의 내역을 찾아요.</p>';
   const res = expTx().filter(t => {
+    if (only && counted(t)) return false;
+    if (!q) return true;
     const c = catOf(t);
     return [t.memo, t.detail, c.name, t.method, String(t.amount)].some(x => x && String(x).toLowerCase().includes(q));
   });
-  if (!res.length) return `<p class="empty-sm">‘${esc(UI.query.trim())}’ 검색 결과가 없어요</p>`;
+  if (!res.length) return `${filter}<p class="empty-sm">${q ? `${only ? '합계 제외 내역 중에 ' : ''}‘${esc(UI.query.trim())}’ 검색 결과가 없어요` : '합계에서 뺀 내역이 없어요'}</p>`;
   const s = sums(res);
   // 하루 합계가 잘리지 않게 날짜 단위로 끊음
   const sorted = [...res].sort(sortTx), last = sorted[Math.min(UI.searchMax || SEARCH_PAGE, sorted.length) - 1].date;
   const shown = sorted.filter(t => t.date >= last);
-  return `<section class="card search-sum"><span>${res.length.toLocaleString('ko-KR')}건</span><span>합계 <b>${netMoney(s.exp)}</b>${s.excl ? ` <small class="muted">(합계 제외 ${netMoney(s.excl)})</small>` : ''}</span></section>` +
-    txGroups(shown, { withYear: true }) +
+  const total = only ? `합계 제외 <b>${netMoney(s.excl)}</b>` : `합계 <b>${netMoney(s.exp)}</b>${s.excl ? ` <small class="muted">(합계 제외 ${netMoney(s.excl)})</small>` : ''}`;
+  return `${filter}<section class="card search-sum"><span>${res.length.toLocaleString('ko-KR')}건</span><span>${total}</span></section>` +
+    txGroups(shown, { withYear: true, excl: only }) +
     (shown.length < res.length ? `<button class="btn block" data-act="searchMore">이전 내역 더 보기 (${(res.length - shown.length).toLocaleString('ko-KR')}건)</button>` : '');
 }
 
@@ -1172,6 +1178,7 @@ window.addEventListener('popstate', e => {
   if (!st.search && UI.searchOpen && !sheets.length) {
     UI.searchOpen = false;
     UI.query = '';
+    UI.searchExcl = false;
     render();
   }
 });
@@ -1557,7 +1564,7 @@ function openExclDetail(month) {
       if (!list.length) return '<p class="empty-sm">합계에서 뺀 내역이 없어요</p>';
       return `<p class="detail-sum">${list.length}건 · <b>${netMoney(sums(list).excl)}</b> <small class="muted">(월 지출에 들어가지 않음)</small></p>
         <ul class="tx-list card-in">${list.map(t => `<li>${txRow(t, { date: true })}</li>`).join('')}</ul>
-        <p class="hint">내역을 눌러 ‘지출 합계에서 빼기’를 끄면 다시 합계에 들어가요.</p>`;
+        <p class="hint">내역을 눌러 ‘합계 제외’를 끄면 다시 합계에 들어가요.</p>`;
     },
   });
 }
@@ -3173,6 +3180,7 @@ const ACT = {
   search: () => {
     UI.searchOpen = true;
     UI.query = '';
+    UI.searchExcl = false;
     history.pushState({ search: 1 }, '');
     render();
     $('#q').focus();
@@ -3195,6 +3203,7 @@ const ACT = {
   diag: openDiag,
   restore: () => $('#file-in').click(),
   importTx: openImportMenu,
+  searchExcl: () => { UI.searchExcl = !UI.searchExcl; UI.searchMax = SEARCH_PAGE; $('#view').innerHTML = viewSearch(); },
   searchMore: () => { UI.searchMax = (UI.searchMax || SEARCH_PAGE) + SEARCH_PAGE; $('#view').innerHTML = viewSearch(); },
   csv: exportCsv,
   reset: resetAll,
